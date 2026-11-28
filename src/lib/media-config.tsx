@@ -1,19 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  Book,
   BookOpen,
+  Clapperboard,
   Disc3,
   Film,
-  Gamepad,
   Gamepad2,
   Heart,
-  Monitor,
-  MonitorPlay,
-  Music,
-  Sparkles,
-  Star,
-  Tag,
+  MessageCircleHeart,
+  Shapes,
   Tv,
+  createLucideIcon,
   type LucideIcon,
 } from "lucide-react";
 import { isAdultMediaEnabled, ADULT_MEDIA_VISIBILITY_CHANGED_EVENT } from "./settings";
@@ -32,37 +28,97 @@ export const ENTRY_TYPES: string[] = [
   "Other",
 ];
 
-export const ENTRY_TYPE_OPTIONS: { value: string; icon: ReactNode }[] = [
-  { value: "Movie", icon: <Film size={14} /> },
-  { value: "Show", icon: <Film size={14} /> },
-  { value: "Anime", icon: <Sparkles size={14} /> },
-  { value: "Book", icon: <Book size={14} /> },
-  { value: "Album", icon: <Music size={14} /> },
-  { value: "K-Drama", icon: <Film size={14} /> },
-  { value: "JAV", icon: <Star size={14} /> },
-  { value: "Hentai", icon: <Star size={14} /> },
-  { value: "Game", icon: <Gamepad size={14} /> },
-  { value: "Adult Visual Novel", icon: <Gamepad size={14} /> },
-  { value: "Other", icon: <Tag size={14} /> },
-];
+// Lucide has no mark for either of these, so they're drawn on its 24px grid
+// with 2px round strokes and built with createLucideIcon: they take the same
+// size/strokeWidth/className props as the stock icons beside them. Each marks
+// where the medium comes from — a torii gate for anime, the taegeuk (the
+// swirl on Korea's flag) for K-dramas.
+const ToriiGate = createLucideIcon({
+  name: "torii-gate",
+  size: 24,
+  node: [
+    ["path", { d: "M2 3Q12 7 22 3", key: "kasagi" }],
+    ["path", { d: "M4.5 8h15", key: "shimaki" }],
+    ["path", { d: "M4 12.5h16", key: "nuki" }],
+    ["path", { d: "M7 8v13", key: "post-left" }],
+    ["path", { d: "M17 8v13", key: "post-right" }],
+    ["path", { d: "M12 8v4.5", key: "strut" }],
+  ],
+});
+
+const Taegeuk = createLucideIcon({
+  name: "taegeuk",
+  size: 24,
+  node: [
+    ["circle", { cx: "12", cy: "12", r: "10", key: "ring" }],
+    ["path", { d: "M2 12a5 5 0 0 1 10 0 5 5 0 0 0 10 0", key: "swirl" }],
+  ],
+});
+
+// The one icon per entry type. Form pickers, card badges and backlog shelves
+// all resolve through getEntryTypeIcon, so a type can never show one icon in
+// the form and another on its card.
+const ENTRY_TYPE_ICONS: Record<string, LucideIcon> = {
+  Movie: Clapperboard,
+  Show: Tv,
+  Anime: ToriiGate,
+  Book: BookOpen,
+  Album: Disc3,
+  "K-Drama": Taegeuk,
+  JAV: Heart,
+  Hentai: Heart,
+  Game: Gamepad2,
+  "Adult Visual Novel": MessageCircleHeart,
+  Other: Shapes,
+};
+
+// Substring matching (rather than an exact lookup) keeps legacy or
+// hand-edited type strings landing on the nearest canonical type. The order
+// matters: it is the order the badge colours have always been matched in.
+const resolveEntryType = (type: string | null | undefined): string => {
+  const normalizedType = (type || "").toLowerCase();
+  if (normalizedType.includes("album")) return "Album";
+  if (normalizedType.includes("game")) return "Game";
+  if (normalizedType.includes("anime")) return "Anime";
+  if (normalizedType.includes("k-drama")) return "K-Drama";
+  if (normalizedType.includes("movie")) return "Movie";
+  if (normalizedType.includes("show")) return "Show";
+  if (normalizedType.includes("book")) return "Book";
+  if (normalizedType.includes("jav")) return "JAV";
+  if (normalizedType.includes("hentai")) return "Hentai";
+  if (normalizedType.includes("visual novel")) return "Adult Visual Novel";
+  return "Other";
+};
+
+export const getEntryTypeIcon = (type: string | null | undefined): LucideIcon =>
+  ENTRY_TYPE_ICONS[resolveEntryType(type)];
+
+export const ENTRY_TYPE_OPTIONS: { value: string; icon: ReactNode }[] = ENTRY_TYPES.map((value) => {
+  const Icon = ENTRY_TYPE_ICONS[value];
+  return { value, icon: <Icon size={14} /> };
+});
+
+const TYPE_BADGE_BG: Record<string, string> = {
+  Album: "bg-emerald-600",
+  Game: "bg-purple-600",
+  Anime: "bg-pink-500",
+  "K-Drama": "bg-teal-600",
+  Movie: "bg-blue-600",
+  Show: "bg-cyan-600",
+  Book: "bg-amber-600",
+  JAV: "bg-rose-600",
+  Hentai: "bg-rose-600",
+  "Adult Visual Novel": "bg-indigo-600",
+  Other: "bg-gray-600",
+};
 
 // Shared card display helpers live here rather than in either card component so
 // lightweight consumers do not pull the full MediaCard implementation into
 // their route chunk.
 export const getTypeBadgeStyle = (type: string | null) => {
-  const normalizedType = (type || "").toLowerCase();
-  if (normalizedType.includes("album")) return { bg: "bg-emerald-600", icon: <Disc3 size={12} /> };
-  if (normalizedType.includes("game")) return { bg: "bg-purple-600", icon: <Gamepad2 size={12} /> };
-  if (normalizedType.includes("anime")) return { bg: "bg-pink-500", icon: <MonitorPlay size={12} /> };
-  if (normalizedType.includes("k-drama")) return { bg: "bg-teal-600", icon: <Tv size={12} /> };
-  if (normalizedType.includes("movie")) return { bg: "bg-blue-600", icon: <Film size={12} /> };
-  if (normalizedType.includes("show")) return { bg: "bg-cyan-600", icon: <Tv size={12} /> };
-  if (normalizedType.includes("book")) return { bg: "bg-amber-600", icon: <BookOpen size={12} /> };
-  if (normalizedType.includes("jav") || normalizedType.includes("hentai")) {
-    return { bg: "bg-rose-600", icon: <Heart size={12} /> };
-  }
-  if (normalizedType.includes("visual novel")) return { bg: "bg-indigo-600", icon: <Monitor size={12} /> };
-  return { bg: "bg-gray-600", icon: <MonitorPlay size={12} /> };
+  const resolvedType = resolveEntryType(type);
+  const Icon = ENTRY_TYPE_ICONS[resolvedType];
+  return { bg: TYPE_BADGE_BG[resolvedType], icon: <Icon size={12} /> };
 };
 
 // Light tone of each getTypeBadgeStyle colour, for type labels set straight

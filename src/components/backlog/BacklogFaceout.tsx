@@ -1,11 +1,9 @@
 import { useRef } from "react";
-import {
-  Play, MoreVertical, Film, Tv, MonitorPlay, Gamepad2,
-  BookOpen, Disc3, Heart, Monitor, Tag,
-} from "lucide-react";
+import { Play, MoreVertical } from "lucide-react";
 import { CoverImage } from "../CoverImage";
 import { useHoverTooltip } from "../HoverTooltip";
 import { cn } from "../../lib/utils_ui";
+import { getEntryTypeIcon } from "../../lib/media-config";
 import { BacklogTooltipContent } from "./BacklogTooltipContent";
 import { FACEOUT_WIDTH, ITEM_HEIGHT, getSpineGradient } from "./backlog-visuals";
 import type { BacklogItem } from "../../lib/db";
@@ -14,17 +12,8 @@ import type { MenuAnchor } from "./BacklogItemMenu";
 const CLICK_SLOP = 8;
 
 const getTypeIcon = (type: string) => {
-  const t = type.toLowerCase();
-  if (t.includes("album")) return <Disc3 size={30} />;
-  if (t.includes("game")) return <Gamepad2 size={30} />;
-  if (t.includes("anime")) return <MonitorPlay size={30} />;
-  if (t.includes("k-drama")) return <Tv size={30} />;
-  if (t.includes("movie")) return <Film size={30} />;
-  if (t.includes("show")) return <Tv size={30} />;
-  if (t.includes("book")) return <BookOpen size={30} />;
-  if (t.includes("jav") || t.includes("hentai")) return <Heart size={30} />;
-  if (t.includes("visual novel")) return <Monitor size={30} />;
-  return <Tag size={30} />;
+  const Icon = getEntryTypeIcon(type);
+  return <Icon size={30} />;
 };
 
 interface BacklogFaceoutProps {
