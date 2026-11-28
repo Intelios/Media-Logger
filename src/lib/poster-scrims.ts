@@ -1,4 +1,4 @@
-// Shading shared by the poster card and the cover framing editor, so the
+// Shading shared by the poster card, the Home page and the cover framing editor, so the
 // editor previews exactly where a card's chips and details darken the art.
 
 /** Stands in for the palette shadow until it arrives, and for coverless entries. */
@@ -14,3 +14,13 @@ export const TOP_SCRIM = "linear-gradient(to bottom, rgba(0, 0, 0, 0.38) 0%, rgb
 /** Bottom-up fade into a solid colour. `color` must be #rrggbb so alpha can be appended. */
 export const scrimGradient = (color: string) =>
   `linear-gradient(to top, ${color} 0%, ${color}f2 30%, ${color}a6 50%, ${color}00 72%)`;
+
+/** Left-to-right fade from a solid colour, for wide art with text on its left. */
+export const sideScrimGradient = (color: string) =>
+  `linear-gradient(90deg, ${color} 0%, ${color}db 28%, ${color}40 62%, ${color}00 80%)`;
+
+/** Frame of a Platinum poster. Polished silver: the holo sweep reads best against a neutral metal. */
+export const PLATINUM_FRAME = "linear-gradient(135deg, #f8fafc 0%, #a5b4c8 22%, #f1f5f9 40%, #7c8aa0 58%, #e2e8f0 76%, #b8c4d6 100%)";
+
+/** Frame of a 10/10 poster. */
+export const PERFECT_FRAME = "linear-gradient(135deg, #34d399, #a7f3d0 50%, #10b981)";

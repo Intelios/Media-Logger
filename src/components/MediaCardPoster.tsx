@@ -3,13 +3,11 @@ import { Calendar, Captions, Check, Clock, Puzzle, RotateCcw, Trophy } from "luc
 import type { EntryCardSummary, MediaEntry } from "../lib/db";
 import { useCoverPalette } from "../lib/cover-palette";
 import { coverFramingStyle, framedCoverSizing, parseCoverFraming } from "../lib/cover-framing";
-import { FALLBACK_ACCENT, FALLBACK_SHADOW, TOP_SCRIM, scrimGradient } from "../lib/poster-scrims";
+import { FALLBACK_ACCENT, FALLBACK_SHADOW, PERFECT_FRAME, PLATINUM_FRAME, TOP_SCRIM, scrimGradient } from "../lib/poster-scrims";
 import { CardLightContext, LIGHT_FROM, syncGlowPhase } from "../lib/card-light";
 import { cn } from "../lib/utils_ui";
 import { formatDate } from "../lib/dates";
 import {
-  formatCardRating,
-  getRatingHex,
   getReplayTerm,
   getTypeAccentClass,
   getTypeBadgeStyle,
@@ -17,8 +15,10 @@ import {
 } from "../lib/media-config";
 import { useHoverTooltip } from "./HoverTooltip";
 import { CoverImage, type CoverPriority } from "./CoverImage";
+import { ScoreRing } from "./ScoreRing";
 import { PosterActionSheet, type PosterMenuAction } from "./PosterActionSheet";
-import type { MediaAward, MediaCardContextItem } from "./MediaCard";
+import type { MediaAward } from "./MediaCard";
+import type { MediaCardContextItem } from "../lib/entry-context";
 
 // Layout for MediaCard: the cover fills a 2:3 card and the details sit on a
 // scrim tinted with the cover's own palette shadow. MediaCard owns state, the
@@ -28,12 +28,7 @@ import type { MediaAward, MediaCardContextItem } from "./MediaCard";
 // 2:3 is a minimum, not a fixed size: when a narrow grid leaves the details
 // more height than the poster has, the card grows rather than clipping them.
 
-/** Polished silver: the holo sweep reads best against a neutral metal. */
-const PLATINUM_FRAME = "linear-gradient(135deg, #f8fafc 0%, #a5b4c8 22%, #f1f5f9 40%, #7c8aa0 58%, #e2e8f0 76%, #b8c4d6 100%)";
-const PERFECT_FRAME = "linear-gradient(135deg, #34d399, #a7f3d0 50%, #10b981)";
 const PLATINUM_CHIP = "linear-gradient(100deg, #fbbf24, #fde68a 35%, #a5f3fc 65%, #67e8f9)";
-/** Unfilled part of the score ring, laid over the solid palette shadow. */
-const RING_TRACK = "rgba(255, 255, 255, 0.2)";
 
 const ELEVATION_SHADOW = {
   platinum: "0 30px 60px rgba(0, 0, 0, 0.42), 0 12px 26px rgba(30, 41, 59, 0.3), 0 0 54px rgba(226, 232, 240, 0.2), 0 0 84px rgba(196, 181, 253, 0.14)",
@@ -119,7 +114,6 @@ export function MediaCardPoster({
   const perfectTen = score === 10;
   const special = hasPlatinum || perfectTen;
   const shadow = palette?.shadow ?? FALLBACK_SHADOW;
-  const ringGlow = perfectTen ? "0 0 14px rgba(52, 211, 153, 0.7)" : "0 4px 12px rgba(0, 0, 0, 0.45)";
   const awardLabel = awards.length > 1 ? `${awards.length} awards` : awards[0]?.categoryName;
   const hasFooter = Boolean(entry.completion_date) || hasExpansions || isRewatch || hasLocalCopy || hasSubtitles;
 
@@ -297,23 +291,7 @@ export function MediaCardPoster({
             track is a dim tint of that colour rather than see-through to the art,
             and reads the same on busy or bright covers. */}
         {score !== null && (
-          <div
-            role="img"
-            aria-label={`Score ${formatCardRating(score)} out of 10`}
-            className="absolute right-2.5 top-2.5 z-40 h-[38px] w-[38px] rounded-full p-[3px] transition-colors duration-500"
-            style={{
-              backgroundColor: shadow,
-              backgroundImage: `conic-gradient(${getRatingHex(score)} 0% ${score * 10}%, ${RING_TRACK} ${score * 10}% 100%)`,
-              boxShadow: `0 0 0 2px ${shadow}, ${ringGlow}`,
-            }}
-          >
-            <div
-              className="flex h-full w-full items-center justify-center rounded-full text-sm font-extrabold tabular-nums text-white transition-colors duration-500"
-              style={{ backgroundColor: shadow }}
-            >
-              {formatCardRating(score)}
-            </div>
-          </div>
+          <ScoreRing score={score} shadow={shadow} className="absolute right-2.5 top-2.5 z-40 h-[38px] w-[38px]" />
         )}
 
         {/* The ⋯ trigger parks beside the score ring (in the corner when the

@@ -29,12 +29,10 @@ interface MediaListCardProps {
 }
 
 /**
- * Compact horizontal "ambient blur" card for the dashboard vertical lists.
- * A crisp cover sits on the left while the same image bleeds across the card
- * as a soft blurred wash that fades into the surface — no hard box edges.
- *
- * Optional slots let the same card identity be reused on the Profiles page
- * (Timeline & Awards) without altering the dashboard appearance.
+ * Compact horizontal "ambient blur" card for the Profiles page's vertical
+ * lists (Timeline & Awards). A crisp cover sits on the left while the same
+ * image bleeds across the card as a soft blurred wash that fades into the
+ * surface — no hard box edges. The slots carry each list's own badges.
  */
 export function MediaListCard({
   entry,

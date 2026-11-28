@@ -10,68 +10,7 @@ function dashboardListAdultExclusionSql(): string {
     : ` AND (entry_type IS NULL OR entry_type NOT IN (${adultEntryTypesSql}))`;
 }
 
-export interface DashboardStats {
-  total_entries: number;
-  average_rating: number;
-  most_common_type: string;
-  most_productive_year: { year: number; count: number } | null;
-}
-
-type DashboardStatsRow = {
-  total_entries: number;
-  average_rating: number | null;
-  most_common_type: string | null;
-  most_productive_year: number | null;
-  most_productive_year_count: number | null;
-};
-
 export const dashboardLogic = {
-  async getStats(): Promise<DashboardStats> {
-    const db = await dbService.connect();
-
-    // Keep all dashboard metrics on the same filtered snapshot and round trip.
-    const result = await db.select<DashboardStatsRow[]>(`
-      WITH visible_entries AS (
-        SELECT entry_type, review_score, year_completed
-        FROM entries
-        WHERE 1=1${adultExclusionSql()}
-      ),
-      type_counts AS (
-        SELECT entry_type, COUNT(*) AS entry_count
-        FROM visible_entries
-        GROUP BY entry_type
-        ORDER BY entry_count DESC
-        LIMIT 1
-      ),
-      year_counts AS (
-        SELECT year_completed, COUNT(*) AS entry_count
-        FROM visible_entries
-        WHERE year_completed IS NOT NULL
-        GROUP BY year_completed
-        ORDER BY entry_count DESC
-        LIMIT 1
-      )
-      SELECT
-        COUNT(*) AS total_entries,
-        AVG(review_score) AS average_rating,
-        (SELECT entry_type FROM type_counts) AS most_common_type,
-        (SELECT year_completed FROM year_counts) AS most_productive_year,
-        (SELECT entry_count FROM year_counts) AS most_productive_year_count
-      FROM visible_entries
-    `);
-    const stats = result[0];
-    const productiveYear = stats?.most_productive_year;
-
-    return {
-      total_entries: stats?.total_entries ?? 0,
-      average_rating: stats?.average_rating ?? 0,
-      most_common_type: stats?.most_common_type || "N/A",
-      most_productive_year: productiveYear != null
-        ? { year: productiveYear, count: stats?.most_productive_year_count ?? 0 }
-        : null,
-    };
-  },
-
   async getFeaturedEntry(excludeId?: number): Promise<MediaEntry | null> {
     const db = await dbService.connect();
     // Pick from all visible entries so every (shown) item can be featured.

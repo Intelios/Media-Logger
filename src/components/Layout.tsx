@@ -513,14 +513,15 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
           key={location.pathname}
           ref={mainScrollRef}
           className={cn(
-            "relative z-[1] h-full overflow-y-auto p-6",
-            onDashboard && "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            "relative z-[1] h-full overflow-y-auto",
+            // Home's backdrop runs edge to edge, so Home sets its own padding.
+            onDashboard ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "p-6"
           )}
           style={{ overflowAnchor: "none" }}
         >
           {showDbMigratedBanner && (
           <div
-            className="mb-4 flex items-start gap-3 rounded-xl border px-4 py-3"
+            className={cn("mb-4 flex items-start gap-3 rounded-xl border px-4 py-3", onDashboard && "mx-6 mt-6")}
             style={{
               borderColor: "var(--color-border)",
               backgroundColor: "var(--color-surface, rgba(0,0,0,0.03))",

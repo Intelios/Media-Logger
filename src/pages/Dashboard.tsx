@@ -1,12 +1,12 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { Link, useNavigate } from "react-router";
 import { motion, AnimatePresence, useReducedMotion, type Variants } from "framer-motion";
-import { Library, Star, Calendar, Folder, ArrowRight, Sparkles, Hourglass, RotateCcw, Captions, Shuffle, Clock } from "lucide-react";
-import { dashboardLogic, type DashboardStats } from "../lib/dashboard-stats";
+import { ArrowRight, Hourglass, Shuffle } from "lucide-react";
+import { dashboardLogic } from "../lib/dashboard-stats";
 import { awardsLogic } from "../lib/awards-logic";
-import { AnimatedNumber } from "../components/AnimatedNumber";
-import { MediaListCard } from "../components/MediaListCard";
-import { CoverImage } from "../components/CoverImage";
+import { FeaturedDetails, MarqueeArt } from "../components/home/Marquee";
+import { HomePosterCard } from "../components/home/HomePosterCard";
+import { OnThisDayCard } from "../components/home/OnThisDayCard";
 import type { MediaAward } from "../components/MediaCard";
 import type { MediaEntry } from "../lib/db";
 import {
@@ -15,11 +15,13 @@ import {
   DASHBOARD_LIST_ADULT_VISIBILITY_CHANGED_EVENT,
   FEATURED_ADULT_VISIBILITY_CHANGED_EVENT,
 } from "../lib/settings";
-import { getReplayTerm } from "../lib/media-config";
-import { useHoverTooltip } from "../components/HoverTooltip";
-import { formatTodayMD } from "../lib/dates";
+import { formatTodayDayMonth, getLocalTodayDate } from "../lib/dates";
 import { getAvailableNavigationYears, getCurrentYearString } from "../lib/navigation-years";
 import { mediaQueryKeys, queryClient } from "../lib/query-client";
+
+/** The shelf renders this many; container queries show as many as fit. */
+const SHELF_SIZE = 8;
+const ON_THIS_DAY_LIMIT = 6;
 
 const greetingContainerVariants: Variants = {
   hidden: {},
@@ -42,14 +44,19 @@ const greetingWordVariants: Variants = {
   },
 };
 
+/** Year View, scrolled to and highlighting the entry; null without a year. */
+function entryLink(entry: MediaEntry): string | null {
+  if (!entry.year_completed) return null;
+  return `/year/${entry.year_completed}?highlight=${entry.id}&type=${encodeURIComponent(entry.entry_type || "")}`;
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
-  const { bindTooltip } = useHoverTooltip();
-  const [stats, setStats] = useState<DashboardStats | null>(null);
   const [recent, setRecent] = useState<MediaEntry[]>([]);
   const [recentLoaded, setRecentLoaded] = useState(false);
   const [featured, setFeatured] = useState<MediaEntry | null>(null);
+  const [featuredLoaded, setFeaturedLoaded] = useState(false);
   const [greeting, setGreeting] = useState("Hello");
   const [displayName, setDisplayName] = useState("Collector");
   const [recentYear, setRecentYear] = useState(getCurrentYearString());
@@ -69,19 +76,23 @@ export default function Dashboard() {
     const feat = await dashboardLogic.getFeaturedEntry(excludeId);
     if (loadIdRef.current !== id) return;
     setFeatured(feat);
+    setFeaturedLoaded(true);
   }, []);
 
   const handleReroll = useCallback(async () => {
     if (isRerolling) return;
     if (!reduceMotion) setSpinKey((k) => k + 1);
     setIsRerolling(true);
-    await loadFeatured(featured?.id);
-    setIsRerolling(false);
-  }, [isRerolling, featured?.id, loadFeatured]);
+    try {
+      await loadFeatured(featured?.id);
+    } catch (error) {
+      console.error('Failed to shuffle the featured entry:', error);
+    } finally {
+      setIsRerolling(false);
+    }
+  }, [isRerolling, featured?.id, loadFeatured, reduceMotion]);
 
   useEffect(() => {
-    let cancelled = false;
-
     // Time based greeting
     const hour = new Date().getHours();
     if (hour < 12) setGreeting("Good Morning");
@@ -91,22 +102,16 @@ export default function Dashboard() {
     // Load custom display name
     setDisplayName(getDisplayName());
 
-    const scope = mediaQueryKeys.scope();
-    void queryClient.fetchQuery({
-      queryKey: [...mediaQueryKeys.dashboard, ...scope, 'stats'],
-      queryFn: () => dashboardLogic.getStats(),
-    }).then((data) => {
-      if (!cancelled) setStats(data);
-    }).catch((error) => console.error('Failed to load dashboard stats:', error));
-
-    void loadFeatured();
+    void loadFeatured().catch((error) => {
+      console.error('Failed to load featured entry:', error);
+      setFeaturedLoaded(true);
+    });
 
     // Refresh the featured entry when its adult filter changes in Settings.
-    const handleFeaturedAdultChange = () => loadFeatured();
+    const handleFeaturedAdultChange = () => void loadFeatured();
     window.addEventListener(FEATURED_ADULT_VISIBILITY_CHANGED_EVENT, handleFeaturedAdultChange);
 
     return () => {
-      cancelled = true;
       // Invalidate any in-flight featured load.
       loadIdRef.current++;
       window.removeEventListener(FEATURED_ADULT_VISIBILITY_CHANGED_EVENT, handleFeaturedAdultChange);
@@ -154,7 +159,7 @@ export default function Dashboard() {
     });
 
     void queryClient.fetchQuery({
-      queryKey: [...mediaQueryKeys.dashboard, ...scope, listAdultScope, 'on-this-day', formatTodayMD()],
+      queryKey: [...mediaQueryKeys.dashboard, ...scope, listAdultScope, 'on-this-day', getLocalTodayDate().slice(5)],
       queryFn: () => dashboardLogic.getOnThisDayEntries(),
     }).then((entries) => {
       if (cancelled) return;
@@ -182,259 +187,168 @@ export default function Dashboard() {
     };
   }, [dashboardListAdultAllowed]);
 
-  const handleCardClick = (entry: MediaEntry) => {
-    if (entry.year_completed) {
-      navigate(
-        `/year/${entry.year_completed}?highlight=${entry.id}&type=${encodeURIComponent(entry.entry_type || "")}`
-      );
-    }
-  };
-
-  const averageRating = stats?.average_rating ?? 0;
-  const productiveYear = stats?.most_productive_year ?? null;
   const greetingWords = greeting.split(" ");
+  const featuredLink = featured ? entryLink(featured) : null;
+  // An empty library has nothing to feature: the greeting stands alone.
+  const bare = featuredLoaded && !featured;
 
   return (
-    <div className="dashboard-container">
-      {/* Compact Greeting Header */}
-      <header className="dashboard-header">
-        <div className="dashboard-header-content">
-          <div className="dashboard-header-icon-left">
-            <Sparkles size={18} />
-          </div>
-          <div>
-            <motion.h1
-              className="dashboard-title"
-              variants={greetingContainerVariants}
-              initial={reduceMotion ? false : "hidden"}
-              animate="visible"
-            >
-              {greetingWords.map((word, index) => (
-                <motion.span
-                  key={`${word}-${index}`}
-                  variants={greetingWordVariants}
-                  className={`inline-block${index < greetingWords.length - 1 ? " mr-1.5" : ""}`}
-                >
-                  {word}{index === greetingWords.length - 1 ? "," : ""}
-                </motion.span>
-              ))}{" "}
-              <motion.span className="dashboard-title-accent inline-block" variants={greetingWordVariants}>
-                {displayName}
-              </motion.span>
-            </motion.h1>
-            <p className="dashboard-subtitle">
-              Your personal media collection{stats ? <> • <AnimatedNumber value={stats.total_entries} /> entries tracked</> : ''}
-            </p>
-          </div>
-        </div>
-      </header>
-
-      {/* Featured Entry - Large Hero Card (full width) */}
-      {featured && (
-        <div className="dashboard-featured-wrap">
-          <Link
-            to={`/year/${featured.year_completed}?highlight=${featured.id}&type=${encodeURIComponent(featured.entry_type || '')}`}
-            className="dashboard-featured"
-          >
-            <div className="dashboard-featured-bg">
-              <AnimatePresence>
+    <div className="home-page">
+      {/* Marquee: the featured entry is the page's backdrop */}
+      <section className={bare ? "home-marquee home-marquee--bare" : "home-marquee"} aria-label="Featured">
+        {!bare && (
+          <div className="home-marquee-art">
+            <AnimatePresence initial={false}>
+              {featured && (
                 <motion.div
                   key={featured.id}
-                  style={{ position: "absolute", inset: 0 }}
+                  className="absolute inset-0"
                   initial={reduceMotion ? false : { opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: reduceMotion ? 0 : 0.5, ease: "easeOut" }}
+                  transition={{ duration: reduceMotion ? 0 : 0.6, ease: "easeOut" }}
                 >
-                  <CoverImage
-                    path={featured.image_url}
-                    alt=""
-                    variant="hero"
-                    priority="high"
-                    sizes="100vw"
-                    containerClassName="absolute inset-0"
-                    imageClassName="h-full w-full object-cover"
-                  />
+                  <MarqueeArt entry={featured} />
                 </motion.div>
-              </AnimatePresence>
-            </div>
-            <div className="dashboard-featured-content">
-              <AnimatePresence mode="wait">
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        <header className="home-marquee-greeting">
+          <motion.h1
+            className="home-greeting-title"
+            variants={greetingContainerVariants}
+            initial={reduceMotion ? false : "hidden"}
+            animate="visible"
+          >
+            {greetingWords.map((word, index) => (
+              <motion.span
+                key={`${word}-${index}`}
+                variants={greetingWordVariants}
+                className={`inline-block${index < greetingWords.length - 1 ? " mr-1.5" : ""}`}
+              >
+                {word}{index === greetingWords.length - 1 ? "," : ""}
+              </motion.span>
+            ))}{" "}
+            <motion.span className="inline-block text-primary" variants={greetingWordVariants}>
+              {displayName}
+            </motion.span>
+          </motion.h1>
+        </header>
+
+        {featured && (
+          <div className="home-marquee-feature">
+            <div className="home-marquee-feature-text">
+              <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={featured.id}
-                  className="dashboard-featured-content-inner"
-                  initial={reduceMotion ? false : { opacity: 0, y: 24 }}
+                  initial={reduceMotion ? false : { opacity: 0, y: 16 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -16 }}
+                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
                   transition={{ duration: reduceMotion ? 0 : 0.35, ease: "easeOut" }}
                 >
-                  <div className="dashboard-featured-badge">
-                    <Star size={12} className="fill-current" />
-                    <span>Featured</span>
-                  </div>
-                  <h2 className="dashboard-featured-title">{featured.name}</h2>
-                  <div className="dashboard-featured-meta">
-                    <span className="dashboard-featured-type">{featured.entry_type}</span>
-                    <span className="dashboard-featured-dot">•</span>
-                    <span className="dashboard-featured-score">{featured.review_score}/10</span>
-                    <span className="dashboard-featured-dot">•</span>
-                    <span>{featured.completion_date || featured.year_completed}</span>
-                    {featured.is_rewatch === 1 && (
-                      <>
-                        <span className="dashboard-featured-dot">•</span>
-                        <span className="dashboard-featured-rewatch">
-                          <RotateCcw size={14} />
-                          {getReplayTerm(featured.entry_type).label}
-                        </span>
-                      </>
-                    )}
-                    {featured.has_subtitles === 1 && (
-                      <>
-                        <span className="dashboard-featured-dot">•</span>
-                        <span className="dashboard-featured-rewatch" style={{ color: '#fb923c' }}>
-                          <Captions size={14} />
-                          Subtitles
-                        </span>
-                      </>
-                    )}
-                  </div>
+                  <FeaturedDetails entry={featured} />
                 </motion.div>
               </AnimatePresence>
             </div>
-          </Link>
-          <button
-            type="button"
-            className="dashboard-reroll-btn"
-            onClick={handleReroll}
-            disabled={isRerolling}
-            aria-label="Reroll featured entry"
-            {...bindTooltip(
-              <span>Reroll</span>,
-              { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-            )}
-          >
-            <motion.span
-              className="dashboard-reroll-icon"
-              animate={{ rotate: spinKey * 360 }}
-              transition={{ type: "spring", stiffness: 260, damping: 20 }}
-            >
-              <Shuffle size={18} />
-            </motion.span>
-          </button>
-        </div>
-      )}
 
-      {/* Stats Row */}
-      <div className="dashboard-stats-row">
-        <div className="dashboard-stat dashboard-stat-blue">
-          <div className="dashboard-stat-icon-wrapper">
-            <Library size={24} />
-          </div>
-          <div className="dashboard-stat-info">
-            <div className="dashboard-stat-value">{stats ? <AnimatedNumber value={stats.total_entries} /> : '—'}</div>
-            <div className="dashboard-stat-label">Total Entries</div>
-          </div>
-        </div>
-
-        <div className="dashboard-stat dashboard-stat-amber">
-          <div className="dashboard-stat-icon-wrapper">
-            <Star size={24} />
-          </div>
-          <div className="dashboard-stat-info">
-            <div className="dashboard-stat-value">{stats ? <AnimatedNumber value={averageRating} decimals={1} /> : '—'}</div>
-            <div className="dashboard-stat-label">Avg Rating</div>
-          </div>
-        </div>
-
-        <div className="dashboard-stat dashboard-stat-green">
-          <div className="dashboard-stat-icon-wrapper">
-            <Folder size={24} />
-          </div>
-          <div className="dashboard-stat-info">
-            <div className="dashboard-stat-value">{stats?.most_common_type ?? '—'}</div>
-            <div className="dashboard-stat-label">Top Type</div>
-          </div>
-        </div>
-
-        <div className="dashboard-stat dashboard-stat-purple">
-          <div className="dashboard-stat-icon-wrapper">
-            <Calendar size={24} />
-          </div>
-          <div className="dashboard-stat-info">
-            <div className="dashboard-stat-value">
-              {stats ? (productiveYear ? `${productiveYear.year} (${productiveYear.count})` : "N/A") : '—'}
+            <div className="flex shrink-0 items-center gap-2.5">
+              {featuredLink && (
+                <button
+                  type="button"
+                  className="home-marquee-open"
+                  onClick={() => navigate(featuredLink)}
+                >
+                  Open in Year View
+                  <ArrowRight size={15} strokeWidth={2.4} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="home-marquee-shuffle"
+                onClick={handleReroll}
+                disabled={isRerolling}
+              >
+                <motion.span
+                  className="inline-flex"
+                  animate={{ rotate: spinKey * 180 }}
+                  transition={{ type: "spring", stiffness: 260, damping: 20 }}
+                >
+                  <Shuffle size={17} strokeWidth={2.2} />
+                </motion.span>
+                Shuffle
+              </button>
             </div>
-            <div className="dashboard-stat-label">Peak Year</div>
           </div>
-        </div>
-      </div>
+        )}
+      </section>
 
-      {/* Recent Completions + On This Day */}
-      <div className="dashboard-lists">
-        {/* Recent Completions */}
-        <section className="dashboard-recent">
-          <div className="dashboard-recent-header">
-            <h3 className="dashboard-section-title">
-              <Clock size={20} />
-              Recent Completions
-            </h3>
-          </div>
-          <p className="dashboard-recent-subtitle">Your latest completions</p>
+      {/* Recent completions: a poster shelf riding up over the backdrop */}
+      <section className="home-section home-shelf-section" aria-labelledby="home-recent-title">
+        <div className="home-section-header">
+          <h2 id="home-recent-title" className="home-section-title">Recent completions</h2>
+          <Link to={`/year/${recentYear}`} className="home-section-link">
+            View all in {recentYear}
+            <ArrowRight size={14} strokeWidth={2.2} />
+          </Link>
+        </div>
+        <div className="home-shelf-wrap">
           {!recentLoaded ? (
-            <div className="dashboard-list-empty"><span>Loading recent entries…</span></div>
-          ) : recent.length > 0 ? (
-            <div className="dashboard-list-stack">
-              {recent.slice(0, 6).map((entry, i) => (
-                <MediaListCard key={entry.id} entry={entry} onClick={handleCardClick} index={i} />
+            <div className="home-shelf" aria-hidden>
+              {Array.from({ length: SHELF_SIZE }, (_, i) => (
+                <div key={i} className="home-skeleton aspect-[2/3] animate-pulse rounded-2xl" />
               ))}
             </div>
-          ) : (
-            <div className="dashboard-list-empty">
-              <span>No recent completions</span>
-            </div>
-          )}
-          <Link to={`/year/${recentYear}`} className="dashboard-view-all">
-            View All
-            <ArrowRight size={16} />
-          </Link>
-        </section>
-
-        {/* On This Day */}
-        <section className="dashboard-recent" style={{ animationDelay: '0.1s' }}>
-          <div className="dashboard-recent-header">
-            <h3 className="dashboard-section-title">
-              <Hourglass size={20} />
-              On This Day
-            </h3>
-          </div>
-          <p className="dashboard-recent-subtitle">Entries completed on {formatTodayMD()}</p>
-          {!onThisDayLoaded ? (
-            <div className="dashboard-list-empty"><span>Loading matches…</span></div>
-          ) : onThisDay.length > 0 ? (
-            <div className="dashboard-list-stack">
-              {onThisDay.slice(0, 6).map((entry, i) => (
-                <MediaListCard
+          ) : recent.length > 0 ? (
+            <div className="home-shelf">
+              {recent.slice(0, SHELF_SIZE).map((entry, i) => (
+                <HomePosterCard
                   key={entry.id}
                   entry={entry}
-                  onClick={handleCardClick}
+                  to={entryLink(entry)}
                   index={i}
-                  showYearsAgo
-                  awards={entry.id !== undefined ? onThisDayAwards.get(entry.id) : undefined}
+                  priority={i < 6 ? "high" : "auto"}
                 />
               ))}
             </div>
           ) : (
-            <div className="dashboard-list-empty">
-              <Hourglass size={20} />
-              <span>Nothing completed on this day</span>
-            </div>
+            <div className="home-empty">No recent completions</div>
           )}
-          <Link to="/search" className="dashboard-view-all">
-            View All
-            <ArrowRight size={16} />
-          </Link>
-        </section>
-      </div>
+        </div>
+      </section>
+
+      {/* On this day: wide memory cards with the gap in years up front */}
+      <section className="home-section home-otd-section" aria-labelledby="home-otd-title">
+        <div className="home-section-header">
+          <h2 id="home-otd-title" className="home-section-title">
+            On this day <span className="home-section-title-muted">· {formatTodayDayMonth()}</span>
+          </h2>
+        </div>
+        {!onThisDayLoaded ? (
+          <div className="home-otd-grid" aria-hidden>
+            <div className="home-skeleton h-[13.5rem] animate-pulse rounded-[18px]" />
+            <div className="home-skeleton h-[13.5rem] animate-pulse rounded-[18px]" />
+          </div>
+        ) : onThisDay.length > 0 ? (
+          <div className="home-otd-grid">
+            {onThisDay.slice(0, ON_THIS_DAY_LIMIT).map((entry, i) => (
+              <OnThisDayCard
+                key={entry.id}
+                entry={entry}
+                to={entryLink(entry)}
+                index={i}
+                awards={entry.id !== undefined ? onThisDayAwards.get(entry.id) : undefined}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="home-empty">
+            <Hourglass size={18} />
+            <span>Nothing completed on {formatTodayDayMonth()} in past years</span>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

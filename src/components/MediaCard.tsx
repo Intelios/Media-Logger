@@ -2,18 +2,17 @@ import * as React from "react";
 import { Suspense, useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
-import { Monitor, Disc3, BookOpen, Gamepad2, Film, Heart, Check, Pencil, Trash2, FileText, Image as ImageIcon, Copy, CopyPlus, Crop } from "lucide-react";
+import { Pencil, Trash2, FileText, Image as ImageIcon, Copy, CopyPlus, Crop } from "lucide-react";
 import { dbService, type EntryCardSummary, type MediaEntry } from "../lib/db";
 import type { CoverPriority } from "./CoverImage";
 import { MediaCardPoster } from "./MediaCardPoster";
 import type { MediaCardDialogKind } from "./MediaCardDialogs";
 import type { PosterMenuAction } from "./PosterActionSheet";
+import { getContextInfo } from "../lib/entry-context";
 
 const loadMediaCardDialogs = () => import("./MediaCardDialogs");
 const LazyMediaCardDialogs = React.lazy(loadMediaCardDialogs);
 
-// Get context info based on entry type - returns an array for entries with multiple fields
-// profileType maps to the profile system's type key (null means no profile possible)
 type MediaCardEntry = MediaEntry | EntryCardSummary;
 
 function isEntryDetail(entry: MediaCardEntry): entry is MediaEntry {
@@ -23,47 +22,6 @@ function isEntryDetail(entry: MediaCardEntry): entry is MediaEntry {
 function materializeSummary(entry: MediaCardEntry): MediaEntry {
   return isEntryDetail(entry) ? entry : { ...entry, description: null, notes: null };
 }
-
-export interface MediaCardContextItem {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  profileType: string | null;
-  badgeClass?: string;
-  /** Lead word for the card's byline ("by", "on"); omitted for status items. */
-  lead?: string;
-}
-
-const getContextInfo = (entry: MediaCardEntry): MediaCardContextItem[] => {
-  const type = (entry.entry_type || "").toLowerCase();
-  const items: MediaCardContextItem[] = [];
-
-  if (type.includes("album") && entry.artist) {
-    items.push({ label: "Artist", value: entry.artist, icon: <Disc3 size={12} />, profileType: "artist", lead: "by" });
-  }
-  if (type.includes("book") && entry.author) {
-    items.push({ label: "Author", value: entry.author, icon: <BookOpen size={12} />, profileType: "author", lead: "by" });
-  }
-  if (type.includes("game") && entry.platform) {
-    items.push({ label: "Platform", value: entry.platform, icon: <Gamepad2 size={12} />, profileType: "platform", lead: "on" });
-  }
-  if (type.includes("jav") || type.includes("hentai")) {
-    if (entry.actress) {
-      items.push({ label: "Actress", value: entry.actress, icon: <Heart size={12} />, profileType: "actress", lead: "with" });
-    }
-    if (entry.director) {
-      items.push({ label: "Director/Studio", value: entry.director, icon: <Film size={12} />, profileType: "director", lead: "from" });
-    }
-  }
-  if (type.includes("visual novel")) {
-    if (entry.is_completed === 1) {
-      items.push({ label: "Status", value: "Completed", icon: <Check size={12} className="text-emerald-400" />, profileType: null, badgeClass: "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" });
-    } else if (entry.update_version) {
-      items.push({ label: "Version", value: entry.update_version, icon: <Monitor size={12} />, profileType: null, lead: "played to" });
-    }
-  }
-  return items;
-};
 
 // Award type for badges
 export interface MediaAward {

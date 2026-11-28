@@ -117,10 +117,11 @@ export const formatDurationLong = (days: number | null): string => {
   return `${yearLabel} ${trailingMonths}mo`;
 };
 
-// Today as month + ordinal day, e.g. "June 9th"
-export const formatTodayMD = (): string => {
+// Today without the year, e.g. "28th November"
+export const formatTodayDayMonth = (): string => {
   const today = new Date();
   const day = today.getDate();
   const month = today.toLocaleString('en-US', { month: 'long' });
-  return `${month} ${day}${ordinalSuffix(day)}`;
+  return `${day}${ordinalSuffix(day)} ${month}`;
 };
+
