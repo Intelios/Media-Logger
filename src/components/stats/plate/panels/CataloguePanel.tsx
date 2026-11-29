@@ -10,7 +10,7 @@ import { TooltipDetail, TooltipTitle, useHoverTooltip } from "../../../HoverTool
 export const CATALOGUE_KINDS = ["platforms", "franchises", "series", "studios", "authors", "actresses"] as const;
 export type CatalogueKind = (typeof CATALOGUE_KINDS)[number];
 
-const KIND_LABELS: Record<CatalogueKind, string> = {
+export const KIND_LABELS: Record<CatalogueKind, string> = {
   platforms: "Platforms",
   franchises: "Franchises",
   series: "Series",

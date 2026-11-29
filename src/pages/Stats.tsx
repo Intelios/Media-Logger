@@ -3,13 +3,9 @@ import { StatsEntriesModal } from "../components/StatsEntriesModal";
 import { GenreBreakdownModal } from "../components/GenreBreakdownModal";
 import { StatsPlate } from "../components/stats/plate/StatsPlate";
 import {
-  DEFAULT_PLATE_PREFERENCES,
   loadPlatePreferences,
   savePlatePreferences,
-  type PlateFigureId,
-  type PlatePanelId,
   type PlatePreferences,
-  type TimelineLayerId,
 } from "../components/stats/plate/plate-config";
 import {
   countEntriesByType,
@@ -44,7 +40,6 @@ const STATS_PRESET_KEY = "stats-active-preset";
 
 type StatsModalSource =
   | { kind: "perfect10s" }
-  | { kind: "thisMonth" }
   | { kind: "genre"; value: string }
   | { kind: "date"; value: string }
   | null;
@@ -143,11 +138,6 @@ function selectModalCandidates(source: OpenStatsModalSource, entries: StatsEntry
   switch (source.kind) {
     case "perfect10s":
       return entries.filter((entry) => entry.review_score === 10);
-    case "thisMonth": {
-      const now = new Date();
-      const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-      return entries.filter((entry) => entry.completion_date?.startsWith(prefix));
-    }
     case "genre":
       return entries.filter((entry) => splitDelimited(entry.genre).includes(source.value));
     case "date":
@@ -167,7 +157,6 @@ export default function StatsPage() {
   const [selectedTypes, setSelectedTypes] = useState<string[]>(loadPersistedTypes);
   const [activePreset, setActivePreset] = useState<FilterPresetKey | null>(loadConsistentPreset);
   const [preferences, setPreferences] = useState<PlatePreferences>(loadPlatePreferences);
-  const [isCustomizing, setIsCustomizing] = useState(false);
   const [range, setRange] = useState<StatsRange | null>(null);
 
   // The main thread retains thin rows for cover/id lookup. Each version is sent
@@ -435,9 +424,9 @@ export default function StatsPage() {
     }
   }, [comparisonDataset, useSynchronousWorkerFallback, workerMode]);
 
-  // Every change is coalesced at the animation-frame boundary. Brush movement
-  // can therefore enqueue at most one tiny derive request per painted frame;
-  // it never performs SQL and never retransfers the retained dataset.
+  // Every change is coalesced at the animation-frame boundary, so a burst of
+  // clicks enqueues at most one tiny derive request per painted frame; it never
+  // performs SQL and never retransfers the retained dataset.
   useEffect(() => {
     if (!activeDataset || workerMode === "initializing") return;
 
@@ -457,10 +446,6 @@ export default function StatsPage() {
         comparisonYear: usableComparison?.year ?? null,
         selectedTypes,
         range,
-        // The slotted panels decide which FullStats lists the derive computes;
-        // the same value feeds the synchronous fallback so both paths stay
-        // byte-identical.
-        slots: preferences.slots,
       };
 
       if (workerMode === "worker" && workerRef.current) {
@@ -481,7 +466,6 @@ export default function StatsPage() {
           usableComparison
             ? { entries: usableComparison.entries, year: usableComparison.year }
             : null,
-          preferences.slots,
         );
         if (requestId !== latestDerivationRef.current) return;
         setDerivedResult({
@@ -503,7 +487,6 @@ export default function StatsPage() {
     comparisonDataset,
     preferences.compareEnabled,
     preferences.compareYear,
-    preferences.slots,
     range,
     selectedTypes,
     useSynchronousWorkerFallback,
@@ -512,7 +495,7 @@ export default function StatsPage() {
 
   // Chip counts and the id lookup are the only O(n) work kept on the main
   // thread. They depend on the fetched dataset alone, so they live in their own
-  // memo: keyed alongside `derivedResult` they were rebuilt on every brush frame.
+  // memo: keyed alongside `derivedResult` they were rebuilt on every derive.
   const datasetLookups = useMemo(
     () =>
       activeDataset
@@ -543,7 +526,6 @@ export default function StatsPage() {
         stats: derivedResult.plate.stats,
         timeline: derivedResult.plate.timeline,
         granularity: derivedResult.plate.granularity,
-        brushCells: derivedResult.plate.brushCells,
         rangedEntries,
         genreCount: derivedResult.plate.genreCount,
       },
@@ -579,39 +561,6 @@ export default function StatsPage() {
     localStorage.setItem(STATS_PRESET_KEY, key);
   };
 
-  const handleSlotChange = (slotIndex: number, panelId: PlatePanelId) => {
-    setPreferences((current) => {
-      const slots = [...current.slots];
-      const existingIndex = slots.indexOf(panelId);
-
-      // Swap rather than duplicate when the chosen panel already occupies a slot.
-      if (existingIndex !== -1) {
-        slots[existingIndex] = slots[slotIndex];
-      }
-
-      slots[slotIndex] = panelId;
-      return { ...current, slots };
-    });
-  };
-
-  const handleToggleFigure = (figureId: PlateFigureId) => {
-    setPreferences((current) => ({
-      ...current,
-      figures: current.figures.includes(figureId)
-        ? current.figures.filter((candidate) => candidate !== figureId)
-        : [...current.figures, figureId],
-    }));
-  };
-
-  const handleToggleLayer = (layerId: TimelineLayerId) => {
-    setPreferences((current) => ({
-      ...current,
-      layers: current.layers.includes(layerId)
-        ? current.layers.filter((candidate) => candidate !== layerId)
-        : [...current.layers, layerId],
-    }));
-  };
-
   const handleToggleCompare = () => {
     setPreferences((current) => ({
       ...current,
@@ -624,10 +573,6 @@ export default function StatsPage() {
     setPreferences((current) => ({ ...current, compareYear: year }));
   };
 
-  const handleResetPreferences = () => {
-    setPreferences({ ...DEFAULT_PLATE_PREFERENCES, slots: [...DEFAULT_PLATE_PREFERENCES.slots] });
-  };
-
   const openStatsModal = useCallback((source: OpenStatsModalSource) => {
     if (!plate) return;
     const requestId = ++modalRequestRef.current;
@@ -638,7 +583,7 @@ export default function StatsPage() {
 
     // The worker/main caches intentionally hold thin rows. Full prose fields
     // are fetched only for this explicit modal action, never from a range/type
-    // derivation or brush event.
+    // derivation.
     void loadModalEntryDetails(candidates).then(
       (entries) => {
         if (requestId !== modalRequestRef.current) return;
@@ -671,11 +616,6 @@ export default function StatsPage() {
     switch (modalSource?.kind) {
       case "perfect10s":
         return { tab: "Perfect 10s", title: displayedYear };
-      case "thisMonth":
-        return {
-          tab: "This Month",
-          title: new Date().toLocaleString("en-US", { month: "long", year: "numeric" }),
-        };
       case "genre":
         return { tab: "Genre", title: modalSource.value };
       case "date":
@@ -704,22 +644,15 @@ export default function StatsPage() {
         activePreset={activePreset}
         onPresetClick={handlePresetClick}
         preferences={preferences}
-        onSlotChange={handleSlotChange}
-        onToggleFigure={handleToggleFigure}
-        onToggleLayer={handleToggleLayer}
-        onResetPreferences={handleResetPreferences}
         onToggleCompare={handleToggleCompare}
         onCompareYearChange={handleCompareYearChange}
         comparisonYearOptions={comparisonYearOptions}
-        isCustomizing={isCustomizing}
-        onToggleCustomize={() => setIsCustomizing((current) => !current)}
         plate={plate}
         comparison={presentation.comparison}
         range={range}
         onRangeChange={setRange}
         onGenreClick={handleGenreClick}
         onPerfectClick={() => openStatsModal({ kind: "perfect10s" })}
-        onThisMonthClick={() => openStatsModal({ kind: "thisMonth" })}
         onDateClick={(date) => openStatsModal({ kind: "date", value: date })}
       />
 

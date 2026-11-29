@@ -1,5 +1,16 @@
-import type { HTMLAttributes, ReactNode } from "react";
-import { Maximize2 } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type HTMLAttributes,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import { animate, useReducedMotion } from "framer-motion";
+import { Maximize2, X } from "lucide-react";
 import { cn } from "../../../lib/utils_ui";
 import { CoverImage as MediaCoverImage } from "../../CoverImage";
 import { useHoverTooltip } from "../../HoverTooltip";
@@ -296,4 +307,210 @@ export function PanelEmptyState({ message }: { message: string }) {
       <p className="text-[11px] leading-snug text-gray-500">{message}</p>
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// The fixed-layout tiles
+// ---------------------------------------------------------------------------
+
+/** The card every Stats tile sits in. h-full: the page never scrolls, so a tile fills its cell. */
+export function PlateTile({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <section
+      className={cn(
+        "flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3.5",
+        "transition-[border-color,background-color] duration-300 hover:border-white/[0.13] hover:bg-white/[0.04]",
+        className
+      )}
+    >
+      {children}
+    </section>
+  );
+}
+
+export function ExpandButton({ label, onClick }: { label: string; onClick: () => void }) {
+  const { bindTooltip } = useHoverTooltip();
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      {...bindTooltip(<span className="text-xs font-medium text-text">{label}</span>, {
+        width: "content",
+        className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
+      })}
+      className="-mr-1 shrink-0 rounded-md p-1 text-gray-600 transition-colors hover:bg-white/10 hover:text-white"
+    >
+      <Maximize2 size={12} />
+    </button>
+  );
+}
+
+/** Small-tile header: the stat's name, a muted fact on the right, and an optional expand. */
+export function TileHeading({
+  title,
+  detail,
+  onExpand,
+  expandLabel,
+}: {
+  title: string;
+  detail?: ReactNode;
+  onExpand?: () => void;
+  expandLabel?: string;
+}) {
+  return (
+    <header className="flex shrink-0 items-baseline gap-2">
+      <h3 className="truncate text-[12.5px] font-semibold text-gray-200">{title}</h3>
+      {detail ? <span className="ml-auto truncate text-[11px] tabular-nums text-gray-500">{detail}</span> : null}
+      {onExpand ? (
+        <span className={cn("self-center", !detail && "ml-auto")}>
+          <ExpandButton label={expandLabel ?? `Expand ${title}`} onClick={onExpand} />
+        </span>
+      ) : null}
+    </header>
+  );
+}
+
+/** "▲ 0.3 on 2024" in the up/down colour. */
+export function DeltaText({ text, direction }: { text: string; direction: number }) {
+  return (
+    <span
+      className={cn(
+        "whitespace-nowrap text-[12px] font-bold tabular-nums",
+        direction > 0 ? "text-emerald-400" : direction < 0 ? "text-red-400" : "text-gray-400"
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+/** The narrowed period, with a way back to the whole of it. */
+export function RangeChip({ label, onClear }: { label: string; onClear: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClear}
+      aria-label={`Show all of the period instead of ${label}`}
+      className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border border-white/20 bg-white/[0.07] px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:border-white/35 hover:bg-white/[0.12]"
+    >
+      {label}
+      <X size={11} strokeWidth={2.6} />
+    </button>
+  );
+}
+
+/**
+ * A number that counts to its new value. It counts up from zero on mount and
+ * glides between values when the filters change. The text is written straight
+ * to the node so a re-render mid-count can't snap it to the end.
+ */
+export function AnimatedNumber({
+  value,
+  digits = 0,
+  className,
+}: {
+  value: number;
+  digits?: number;
+  className?: string;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const shown = useRef<number | null>(null);
+  const prefersReducedMotion = useReducedMotion();
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+
+    const write = (current: number) => {
+      shown.current = current;
+      node.textContent = current.toFixed(digits);
+    };
+    const from = shown.current ?? 0;
+
+    if (prefersReducedMotion || from === value) {
+      write(value);
+      return;
+    }
+
+    const controls = animate(from, value, {
+      duration: shown.current === null ? 0.9 : 0.55,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: write,
+    });
+    return () => controls.stop();
+  }, [value, digits, prefersReducedMotion]);
+
+  return <span ref={ref} className={className} />;
+}
+
+/**
+ * Entrance delays that count from when the tile mounted. A row that mounts a
+ * beat later (once the tile has measured how many rows fit) still takes its
+ * place in the cascade instead of jumping the queue, and once the entrance has
+ * played, every change animates straight away rather than waiting out a stagger.
+ */
+export function useEntranceDelay() {
+  const mountedAt = useRef<number | null>(null);
+  if (mountedAt.current === null) {
+    mountedAt.current = performance.now();
+  }
+
+  return useCallback((delay: number) => {
+    const elapsed = (performance.now() - (mountedAt.current ?? 0)) / 1000;
+    return Math.max(0, delay - elapsed);
+  }, []);
+}
+
+/**
+ * How many fixed-height rows fit in the measured box — so a list shows as many
+ * whole rows as its tile has room for instead of clipping one in half.
+ */
+export function useFitCount<T extends HTMLElement>(rowPx: number, fallback = 6) {
+  const ref = useRef<T>(null);
+  const [count, setCount] = useState(fallback);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+
+    const measure = () => setCount(Math.max(1, Math.floor(node.clientHeight / rowPx)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [rowPx]);
+
+  return [ref, count] as const;
+}
+
+type TooltipBinding = {
+  onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
+  onPointerLeave: (event: PointerEvent<HTMLElement>) => void;
+  onFocus: (event: FocusEvent<HTMLElement>) => void;
+  onBlur: (event: FocusEvent<HTMLElement>) => void;
+};
+
+/** Runs a hover handler alongside a bindTooltip binding, for targets that also drive page-wide highlighting. */
+export function withHover<T extends TooltipBinding>(binding: T, onEnter: () => void, onLeave: () => void): T {
+  return {
+    ...binding,
+    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+      binding.onPointerEnter(event);
+      onEnter();
+    },
+    onPointerLeave: (event: PointerEvent<HTMLElement>) => {
+      binding.onPointerLeave(event);
+      onLeave();
+    },
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      binding.onFocus(event);
+      onEnter();
+    },
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      binding.onBlur(event);
+      onLeave();
+    },
+  };
 }

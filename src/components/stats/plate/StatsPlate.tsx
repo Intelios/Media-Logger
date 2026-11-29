@@ -1,23 +1,21 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import type { MediaFilterPreset } from "../../../lib/media-config";
-import {
-  PLATE_PANEL_DEFINITIONS,
-  type PlateFigureId,
-  type PlatePanelId,
-  type PlatePreferences,
-  type TimelineLayerId,
-} from "./plate-config";
+import type { FullStats, StatItem } from "../../../lib/stats-logic";
+import { PLATE_EXPAND_TITLES, type PlateExpandTarget, type PlatePreferences } from "./plate-config";
 import type { PlateComparison, PlateData, StatsRange } from "./plate-data";
-import { FigureStrip } from "./FigureStrip";
 import { PlateToolbar } from "./PlateToolbar";
-import { PlateCustomizePanel } from "./PlateCustomizePanel";
 import { PanelExpandOverlay } from "./PanelExpandOverlay";
-import { TimelineHero } from "./TimelineHero";
 import { DayHeatmap } from "./DayHeatmap";
-import { renderPlatePanel, type PlatePanelContext } from "./PlatePanels";
-
-type ExpandedTarget = PlatePanelId | "timeline" | null;
+import { ScoreTile } from "./ScoreTile";
+import { CompletionsTile } from "./CompletionsTile";
+import { ScoresTile } from "./ScoresTile";
+import { CatalogueTile, GenresTile } from "./RankedTiles";
+import { MultiLogTile } from "./MultiLogTile";
+import { CataloguePanel, type CatalogueKind } from "./panels/CataloguePanel";
+import { GenresPanel } from "./panels/GenresPanel";
+import { MultiLogDaysPanel } from "./panels/MultiLogDaysPanel";
+import { bucketKeyForRange, describeRange, rangeForBucket } from "./plate-timeline";
 
 interface StatsPlateProps {
   activeYear: string;
@@ -33,15 +31,9 @@ interface StatsPlateProps {
   onPresetClick: (presetKey: string) => void;
 
   preferences: PlatePreferences;
-  onSlotChange: (slotIndex: number, panelId: PlatePanelId) => void;
-  onToggleFigure: (figureId: PlateFigureId) => void;
-  onToggleLayer: (layerId: TimelineLayerId) => void;
-  onResetPreferences: () => void;
   onToggleCompare: () => void;
   onCompareYearChange: (year: string) => void;
   comparisonYearOptions: string[];
-  isCustomizing: boolean;
-  onToggleCustomize: () => void;
 
   plate: PlateData;
   comparison: PlateComparison | null;
@@ -50,8 +42,27 @@ interface StatsPlateProps {
 
   onGenreClick: (genre: string) => void;
   onPerfectClick: () => void;
-  onThisMonthClick: () => void;
   onDateClick: (date: string) => void;
+}
+
+function toCatalogueItems(stats: FullStats): Record<CatalogueKind, StatItem[]> {
+  return {
+    platforms: stats.platforms,
+    franchises: stats.franchises,
+    series: stats.series,
+    studios: stats.studios,
+    authors: stats.authors,
+    actresses: stats.actresses,
+  };
+}
+
+/** "everything", "gaming", "anime", "3 types" — what the figures are an average of. */
+function describeScope(selectedTypes: string[], entryTypes: string[], presets: MediaFilterPreset[], activePreset: string | null) {
+  const preset = presets.find((candidate) => candidate.key === activePreset);
+  if (preset) return preset.label.toLowerCase();
+  if (selectedTypes.length >= entryTypes.length) return "everything";
+  if (selectedTypes.length === 1) return selectedTypes[0];
+  return `${selectedTypes.length} types`;
 }
 
 export function StatsPlate({
@@ -67,54 +78,59 @@ export function StatsPlate({
   activePreset,
   onPresetClick,
   preferences,
-  onSlotChange,
-  onToggleFigure,
-  onToggleLayer,
-  onResetPreferences,
   onToggleCompare,
   onCompareYearChange,
   comparisonYearOptions,
-  isCustomizing,
-  onToggleCustomize,
   plate,
   comparison,
   range,
   onRangeChange,
   onGenreClick,
   onPerfectClick,
-  onThisMonthClick,
   onDateClick,
 }: StatsPlateProps) {
-  const [expanded, setExpanded] = useState<ExpandedTarget>(null);
+  const [expanded, setExpanded] = useState<PlateExpandTarget | null>(null);
+  // One hovered month for the whole page: hovering it in either chart, a fact
+  // or a multiple-log day lights it up everywhere it appears.
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
+  const { stats, timeline, granularity } = plate;
+  const selectedKey = bucketKeyForRange(range, granularity);
+  const rangeLabel = range ? describeRange(range, granularity, displayedYear) : null;
+  const scope = describeScope(selectedTypes, entryTypes, presets, activePreset);
+  const scopeLabel = `${scope}, ${rangeLabel ?? (granularity === "year" ? "all time" : displayedYear)}`;
+  const ratedCount = stats.ratings.reduce((sum, rating) => sum + rating.count, 0);
+
+  const pickKey = useCallback(
+    (key: string) => {
+      onRangeChange(key === selectedKey ? null : rangeForBucket(key, granularity, displayedYear));
+    },
+    [displayedYear, granularity, onRangeChange, selectedKey]
+  );
+  const clearRange = useCallback(() => onRangeChange(null), [onRangeChange]);
+  const expandCompletions = useCallback(() => setExpanded("completions"), []);
+  const expandGenres = useCallback(() => setExpanded("genres"), []);
+  const expandCatalogue = useCallback(() => setExpanded("catalogue"), []);
+  const expandMultiLog = useCallback(() => setExpanded("multi-log-days"), []);
+  const catalogueItems = useMemo(() => toCatalogueItems(stats), [stats]);
+
   // Mount-only reveal. StatsPlate mounts once the first row set has loaded, so
-  // this fires on page entry — deliberately not keyed to the range, or the whole
-  // plate would re-animate on every frame of a brush drag.
+  // this fires on page entry — never keyed to the range or the filters, or the
+  // whole page would re-animate on every click.
   const reveal = (order: number) =>
     prefersReducedMotion
       ? {}
       : {
-          initial: { opacity: 0, y: 10 },
-          animate: { opacity: 1, y: 0 },
-          transition: { duration: 0.3, delay: order * 0.05, ease: "easeOut" as const },
+          initial: { opacity: 0, y: 12, scale: 0.985 },
+          animate: { opacity: 1, y: 0, scale: 1 },
+          transition: { duration: 0.42, delay: order * 0.06, ease: [0.22, 1, 0.36, 1] as const },
         };
 
-  const panelContext: PlatePanelContext = {
-    stats: plate.stats,
-    comparisonStats: comparison?.stats ?? null,
-    genreCount: plate.genreCount,
-    rangedEntries: plate.rangedEntries,
-    activeYear: displayedYear,
-    onGenreClick,
-    onPerfectClick,
-    onDateClick,
-  };
-
-  const expandedPanelId = expanded && expanded !== "timeline" ? expanded : null;
+  const overlaySubtitle = rangeLabel ?? `${displayedYear} · full range`;
 
   return (
-    <div className="relative flex h-full min-h-[860px] flex-col gap-3 xl:min-h-[620px]">
+    <div className="relative flex h-full min-h-[680px] flex-col gap-3.5">
       <motion.div className="shrink-0" {...reveal(0)}>
         <PlateToolbar
           activeYear={activeYear}
@@ -132,93 +148,102 @@ export function StatsPlate({
           comparisonYearOptions={comparisonYearOptions}
           onToggleCompare={onToggleCompare}
           onCompareYearChange={onCompareYearChange}
-          isCustomizing={isCustomizing}
-          onToggleCustomize={onToggleCustomize}
         />
       </motion.div>
 
-      <motion.div className="shrink-0" {...reveal(1)}>
-        <FigureStrip
-          stats={plate.stats}
-          comparisonStats={comparison?.stats ?? null}
-          genreCount={plate.genreCount}
-          comparisonGenreCount={comparison?.genreCount ?? null}
-          figures={preferences.figures}
-          range={range}
-          onPerfectClick={onPerfectClick}
-          onThisMonthClick={onThisMonthClick}
-        />
-      </motion.div>
-
-      <motion.div className="flex min-h-0 flex-1 flex-col" {...reveal(2)}>
-        <TimelineHero
-          timeline={plate.timeline}
-          comparisonTimeline={comparison?.timeline ?? null}
-          comparisonYear={comparison?.year ?? null}
-          layers={preferences.layers}
-          onToggleLayer={onToggleLayer}
-          brushCells={plate.brushCells}
-          range={range}
-          onRangeChange={onRangeChange}
-          activeYear={displayedYear}
-          rangedTotal={plate.stats.total}
-          onExpand={() => setExpanded("timeline")}
-        />
-      </motion.div>
-
-      <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-3 xl:grid-cols-4 xl:grid-rows-1">
-        {preferences.slots.map((panelId, slotIndex) => (
-          <motion.div
-            key={`${panelId}-${slotIndex}`}
-            className="flex min-h-0 min-w-0 flex-col"
-            {...reveal(3 + slotIndex)}
-          >
-            {renderPlatePanel(panelId, panelContext, "compact", () => setExpanded(panelId))}
-          </motion.div>
-        ))}
-      </div>
-
-      {isCustomizing ? (
-        <PlateCustomizePanel
-          preferences={preferences}
-          onSlotChange={onSlotChange}
-          onToggleFigure={onToggleFigure}
-          onToggleLayer={onToggleLayer}
-          onReset={onResetPreferences}
-          onClose={onToggleCustomize}
-        />
-      ) : null}
-
-      <PanelExpandOverlay
-        isOpen={expanded === "timeline"}
-        title="Timeline"
-        subtitle={range ? `${range.from} — ${range.to}` : `${displayedYear} · full range`}
-        onClose={() => setExpanded(null)}
-      >
-        <div className="flex flex-col gap-6">
-          <TimelineHero
-            timeline={plate.timeline}
+      {/* Sized by how often a stat matters: average score largest, then
+          completions and multiple-log days, then the occasional lists. */}
+      <div className="grid min-h-0 flex-1 grid-cols-12 grid-rows-2 gap-2.5">
+        <motion.div className="col-span-8 min-h-0 min-w-0" {...reveal(1)}>
+          <ScoreTile
+            timeline={timeline}
             comparisonTimeline={comparison?.timeline ?? null}
             comparisonYear={comparison?.year ?? null}
-            layers={preferences.layers}
-            onToggleLayer={onToggleLayer}
-            brushCells={plate.brushCells}
-            range={range}
-            onRangeChange={onRangeChange}
+            granularity={granularity}
             activeYear={displayedYear}
-            rangedTotal={plate.stats.total}
-            chartClassName="h-[340px]"
+            average={ratedCount > 0 ? stats.average_score : null}
+            ratedCount={ratedCount}
+            comparisonAverage={comparison && comparison.stats.average_score > 0 ? comparison.stats.average_score : null}
+            scopeLabel={scopeLabel}
+            rangeLabel={rangeLabel}
+            selectedKey={selectedKey}
+            hoveredKey={hoveredKey}
+            onHoverKey={setHoveredKey}
+            onPickKey={pickKey}
+            onClearRange={clearRange}
           />
+        </motion.div>
 
+        <motion.div className="col-span-4 min-h-0 min-w-0" {...reveal(2)}>
+          <CompletionsTile
+            timeline={timeline}
+            comparisonTimeline={comparison?.timeline ?? null}
+            comparisonYear={comparison?.year ?? null}
+            granularity={granularity}
+            activeYear={displayedYear}
+            total={stats.total}
+            comparisonTotal={comparison?.stats.total ?? null}
+            replays={stats.rewatch_count}
+            mediaTypeBreakdown={stats.mediaTypeBreakdown}
+            selectedKey={selectedKey}
+            hoveredKey={hoveredKey}
+            onHoverKey={setHoveredKey}
+            onPickKey={pickKey}
+            onExpand={expandCompletions}
+          />
+        </motion.div>
+
+        <div className="col-span-8 grid min-h-0 min-w-0 grid-cols-3 gap-2.5">
+          <motion.div className="min-h-0 min-w-0" {...reveal(3)}>
+            <ScoresTile
+              ratings={stats.ratings}
+              average={ratedCount > 0 ? stats.average_score : null}
+              comparisonAverage={comparison && comparison.stats.average_score > 0 ? comparison.stats.average_score : null}
+              perfectCount={stats.perfectTenCount}
+              onPerfectClick={onPerfectClick}
+            />
+          </motion.div>
+          <motion.div className="min-h-0 min-w-0" {...reveal(4)}>
+            <GenresTile
+              genres={stats.genres}
+              genreCount={plate.genreCount}
+              total={stats.total}
+              onGenreClick={onGenreClick}
+              onExpand={expandGenres}
+            />
+          </motion.div>
+          <motion.div className="min-h-0 min-w-0" {...reveal(5)}>
+            <CatalogueTile items={catalogueItems} total={stats.total} onExpand={expandCatalogue} />
+          </motion.div>
+        </div>
+
+        <motion.div className="col-span-4 min-h-0 min-w-0" {...reveal(6)}>
+          <MultiLogTile
+            multiLogDays={stats.multiLogDays}
+            rangedEntries={plate.rangedEntries}
+            granularity={granularity}
+            hoveredKey={hoveredKey}
+            onHoverKey={setHoveredKey}
+            onDateClick={onDateClick}
+            onExpand={expandMultiLog}
+          />
+        </motion.div>
+      </div>
+
+      <PanelExpandOverlay
+        isOpen={expanded !== null}
+        title={expanded ? PLATE_EXPAND_TITLES[expanded] : ""}
+        subtitle={overlaySubtitle}
+        onClose={() => setExpanded(null)}
+      >
+        {expanded === "completions" ? (
           <section className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.035] p-4">
             <div>
               <h3 className="text-sm font-bold text-white">Completion heatmap</h3>
-              <p className="text-[12px] text-gray-500">
-                Every logged day at full resolution. Click a day to open its entries.
-              </p>
+              <p className="text-[12px] text-gray-500">Every logged day. Click a day to open its entries.</p>
             </div>
             <DayHeatmap
-              dailyCompletions={plate.stats.dailyCompletions}
+              dailyCompletions={stats.dailyCompletions}
               activeYear={displayedYear}
               onDateClick={(date) => {
                 setExpanded(null);
@@ -226,23 +251,41 @@ export function StatsPlate({
               }}
             />
           </section>
-        </div>
-      </PanelExpandOverlay>
-
-      <PanelExpandOverlay
-        isOpen={expandedPanelId !== null}
-        title={expandedPanelId ? PLATE_PANEL_DEFINITIONS[expandedPanelId].label : ""}
-        subtitle={range ? `${range.from} — ${range.to}` : `${displayedYear} · full range`}
-        onClose={() => setExpanded(null)}
-      >
-        {expandedPanelId ? (
-          // multi-log-days renders unbounded sections like the timeline overlay
-          // so the modal body scrolls it as one page; every other panel is
-          // viewport-bound and manages its own internal scrolling.
-          <div
-            className={`flex min-h-[60vh] flex-col ${expandedPanelId === "multi-log-days" ? "" : "h-full"}`}
-          >
-            {renderPlatePanel(expandedPanelId, panelContext, "expanded")}
+        ) : null}
+        {expanded === "genres" ? (
+          <div className="flex h-full min-h-[60vh] flex-col">
+            <GenresPanel
+              genres={stats.genres}
+              comparisonGenres={null}
+              genreCount={plate.genreCount}
+              total={stats.total}
+              variant="expanded"
+              onGenreClick={(genre) => {
+                setExpanded(null);
+                onGenreClick(genre);
+              }}
+            />
+          </div>
+        ) : null}
+        {expanded === "catalogue" ? (
+          <div className="flex h-full min-h-[60vh] flex-col">
+            <CataloguePanel items={catalogueItems} comparisonItems={null} total={stats.total} variant="expanded" />
+          </div>
+        ) : null}
+        {expanded === "multi-log-days" ? (
+          // Renders unbounded sections, so the overlay body scrolls it as one page.
+          <div className="flex min-h-[60vh] flex-col">
+            <MultiLogDaysPanel
+              multiLogDays={stats.multiLogDays}
+              rangedEntries={plate.rangedEntries}
+              dailyCompletions={stats.dailyCompletions}
+              activeYear={displayedYear}
+              variant="expanded"
+              onDateClick={(date) => {
+                setExpanded(null);
+                onDateClick(date);
+              }}
+            />
           </div>
         ) : null}
       </PanelExpandOverlay>

@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { ChevronDown, GitCompareArrows, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, GitCompareArrows } from "lucide-react";
 import { cn } from "../../../lib/utils_ui";
 import type { MediaFilterPreset } from "../../../lib/media-config";
 import { PlatePill } from "./plate-ui";
@@ -20,8 +20,6 @@ interface PlateToolbarProps {
   comparisonYearOptions: string[];
   onToggleCompare: () => void;
   onCompareYearChange: (year: string) => void;
-  isCustomizing: boolean;
-  onToggleCustomize: () => void;
 }
 
 export function PlateToolbar({
@@ -40,8 +38,6 @@ export function PlateToolbar({
   comparisonYearOptions,
   onToggleCompare,
   onCompareYearChange,
-  isCustomizing,
-  onToggleCustomize,
 }: PlateToolbarProps) {
   const canCompare = comparisonYearOptions.length > 0;
 
@@ -101,7 +97,7 @@ export function PlateToolbar({
               accent="green"
               disabled={!canCompare}
               onClick={onToggleCompare}
-              tooltip={canCompare ? "Overlay a second period" : "Pick a specific year to compare against"}
+              tooltip={canCompare ? "Show another year beside this one" : "Pick a specific year to compare against"}
             >
               <GitCompareArrows size={13} />
               <span>Compare</span>
@@ -130,10 +126,6 @@ export function PlateToolbar({
             ) : null}
           </div>
 
-          <PlatePill active={isCustomizing} onClick={onToggleCustomize}>
-            <SlidersHorizontal size={13} />
-            <span>{isCustomizing ? "Done" : "Customise"}</span>
-          </PlatePill>
         </div>
       </div>
 

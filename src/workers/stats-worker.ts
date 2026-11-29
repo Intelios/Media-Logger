@@ -70,7 +70,6 @@ function processLatestDerivation(): void {
       request.selectedTypes,
       request.range,
       comparison ? { entries: comparison.entries, year: comparison.year } : null,
-      request.slots,
     );
 
     // The main thread also rejects stale IDs. This worker-side check prevents a
@@ -94,7 +93,7 @@ function scheduleLatestDerivation(request: StatsWorkerDeriveMessage): void {
   pendingDerivation = request;
   if (deriveTimer !== null) return;
 
-  // A task boundary lets a burst of queued brush messages collapse to its most
+  // A task boundary lets a burst of queued selection messages collapse to its most
   // recent request before any expensive in-memory derivation begins.
   deriveTimer = setTimeout(processLatestDerivation, 0);
 }
