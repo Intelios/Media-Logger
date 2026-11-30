@@ -1601,7 +1601,7 @@ pub fn run() {
             app.manage(mcp_state);
 
             let cover_search_state =
-                cover_search::CoverSearchState::new(app.handle()).map_err(std::io::Error::other)?;
+                cover_search::CoverSearchState::new().map_err(std::io::Error::other)?;
             app.manage(cover_search_state);
 
             let window = app.get_webview_window("main").unwrap();

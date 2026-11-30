@@ -5,11 +5,9 @@
 // user-facing sentences and never echo upstream URLs, bodies, or credentials.
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, State as TauriState};
-use uuid::Uuid;
+use tauri::State as TauriState;
 
 use crate::image_service::{ImageService, StagedCoverImportResult};
 
@@ -47,7 +45,6 @@ pub struct CoverSearchState {
     // reqwest does not — so transport-level failures are retried once over
     // this IPv4-bound client.
     client_ipv4: reqwest::Client,
-    download_root: PathBuf,
     igdb_token: Mutex<IgdbTokenCache>,
 }
 
@@ -62,22 +59,7 @@ struct IgdbToken {
 }
 
 impl CoverSearchState {
-    pub fn new(app: &AppHandle) -> Result<Self, String> {
-        let cache_root = app
-            .path()
-            .app_cache_dir()
-            .map_err(|error| format!("Failed to resolve application cache directory: {error}"))?;
-        let download_root = cache_root.join("cover-downloads");
-        // Files only ever survive here if the app quit between download and
-        // stage; clearing at startup keeps the cache directory from growing.
-        let _ = std::fs::remove_dir_all(&download_root);
-        std::fs::create_dir_all(&download_root).map_err(|error| {
-            format!(
-                "Failed to prepare cover download directory {}: {error}",
-                download_root.display()
-            )
-        })?;
-
+    pub fn new() -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(CONNECT_TIMEOUT)
@@ -95,7 +77,6 @@ impl CoverSearchState {
         Ok(Self {
             client,
             client_ipv4,
-            download_root,
             igdb_token: Mutex::new(IgdbTokenCache {
                 client_id: String::new(),
                 token: None,
@@ -217,7 +198,7 @@ pub async fn cover_stage_from_url(
         return Err("Only https cover URLs can be downloaded.".to_string());
     }
 
-    let response = send_with_fallback(&search, |client| {
+    let mut response = send_with_fallback(&search, |client| {
         client.get(parsed.clone()).timeout(DOWNLOAD_REQUEST_TIMEOUT)
     })
     .await
@@ -257,36 +238,24 @@ pub async fn cover_stage_from_url(
         return Err("The cover image exceeds the 32 MiB download limit.".to_string());
     }
 
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| {
-            eprintln!("[cover-search] cover body read failed: {error}");
-            "Failed to read the downloaded cover.".to_string()
-        })?;
-    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
-        return Err("The cover image exceeds the 32 MiB download limit.".to_string());
+    // Read chunk by chunk so the cap also holds for chunked responses with no
+    // Content-Length (or one that lies): the body is abandoned the moment it
+    // crosses the limit instead of being buffered in full first.
+    let mut bytes = Vec::with_capacity(response.content_length().unwrap_or(0) as usize);
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
+        eprintln!("[cover-search] cover body read failed: {error}");
+        "Failed to read the downloaded cover.".to_string()
+    })? {
+        if (bytes.len() + chunk.len()) as u64 > MAX_DOWNLOAD_BYTES {
+            return Err("The cover image exceeds the 32 MiB download limit.".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
     }
     if bytes.is_empty() {
         return Err("The provider returned an empty image.".to_string());
     }
 
-    let temp_path = search.download_root.join(format!("{}.download", Uuid::new_v4()));
-    let write_path = temp_path.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        std::fs::write(&write_path, &bytes)
-            .map_err(|error| format!("Failed to write the downloaded cover: {error}"))
-    })
-    .await
-    .map_err(|error| format!("Cover download worker failed: {error}"))??;
-
-    // stage_import copies the bytes into the staging directory (it never
-    // consumes the source), so the temp file goes away either way.
-    let staged = images
-        .stage_import(temp_path.to_string_lossy().into_owned())
-        .await;
-    let _ = std::fs::remove_file(&temp_path);
-    staged
+    images.stage_import_bytes(bytes).await
 }
 
 async fn search_tmdb(

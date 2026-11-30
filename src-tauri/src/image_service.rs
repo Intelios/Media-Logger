@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufReader, BufWriter, Write};
+use std::fmt::Display;
+use std::io::{BufRead, BufReader, BufWriter, Cursor, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
@@ -1225,7 +1226,32 @@ impl ImageService {
         Ok(())
     }
 
-    pub async fn stage_import(&self, source_path: String) -> Result<StagedCoverImportResult, String> {
+    async fn stage_import(&self, source_path: String) -> Result<StagedCoverImportResult, String> {
+        self.stage_with(move |configured, token, final_id| {
+            stage_import_blocking(configured, PathBuf::from(source_path), token, final_id)
+        })
+        .await
+    }
+
+    /// Stages an image that is already in memory (a cover-search download)
+    /// straight into the staging directory, so it is written once instead of
+    /// going through a temp file that `stage_import` would read back and copy.
+    pub async fn stage_import_bytes(
+        &self,
+        bytes: Vec<u8>,
+    ) -> Result<StagedCoverImportResult, String> {
+        self.stage_with(move |configured, token, final_id| {
+            stage_bytes_blocking(configured, &bytes, token, final_id)
+        })
+        .await
+    }
+
+    async fn stage_with(
+        &self,
+        stage: impl FnOnce(&ConfiguredRoot, &str, &str) -> Result<StagedImport, String>
+        + Send
+        + 'static,
+    ) -> Result<StagedCoverImportResult, String> {
         let _transition_guard = self.inner.transition.lock().await;
         let configured = self.configured_root()?;
         let token = Uuid::new_v4().to_string();
@@ -1233,12 +1259,7 @@ impl ImageService {
         let configured_for_stage = configured.clone();
         let token_for_stage = token.clone();
         let staged = tauri::async_runtime::spawn_blocking(move || {
-            stage_import_blocking(
-                &configured_for_stage,
-                PathBuf::from(source_path),
-                &token_for_stage,
-                &final_id,
-            )
+            stage(&configured_for_stage, &token_for_stage, &final_id)
         })
         .await
         .map_err(|error| format!("Image import staging worker failed: {error}"))??;
@@ -2380,12 +2401,24 @@ fn enforce_disk_limit(root: &Path, limit_bytes: u64) -> Result<DiskScan, String>
 
 fn detect_format(path: &Path) -> Result<(ImageFormat, u32, u32), String> {
     let reader = ImageReader::open(path)
-        .map_err(|error| format!("Failed to open image {}: {error}", path.display()))?
+        .map_err(|error| format!("Failed to open image {}: {error}", path.display()))?;
+    inspect_format(reader, &path.display())
+}
+
+fn detect_format_in_memory(bytes: &[u8]) -> Result<(ImageFormat, u32, u32), String> {
+    inspect_format(ImageReader::new(Cursor::new(bytes)), &"(downloaded cover)")
+}
+
+fn inspect_format<R: BufRead + Seek>(
+    reader: ImageReader<R>,
+    label: &dyn Display,
+) -> Result<(ImageFormat, u32, u32), String> {
+    let reader = reader
         .with_guessed_format()
-        .map_err(|error| format!("Failed to identify image {}: {error}", path.display()))?;
+        .map_err(|error| format!("Failed to identify image {label}: {error}"))?;
     let format = reader
         .format()
-        .ok_or_else(|| format!("Unsupported image format: {}", path.display()))?;
+        .ok_or_else(|| format!("Unsupported image format: {label}"))?;
     if !matches!(
         format,
         ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP | ImageFormat::Gif
@@ -2394,14 +2427,13 @@ fn detect_format(path: &Path) -> Result<(ImageFormat, u32, u32), String> {
     }
     let (width, height) = reader
         .into_dimensions()
-        .map_err(|error| format!("Failed to inspect image {}: {error}", path.display()))?;
+        .map_err(|error| format!("Failed to inspect image {label}: {error}"))?;
     if width > MAX_IMAGE_DIMENSION
         || height > MAX_IMAGE_DIMENSION
         || u64::from(width).saturating_mul(u64::from(height)) > MAX_IMAGE_PIXELS
     {
         return Err(format!(
-            "Image {} exceeds the supported dimension limit",
-            path.display()
+            "Image {label} exceeds the supported dimension limit"
         ));
     }
     Ok((format, width, height))
@@ -2487,6 +2519,50 @@ fn stage_import_blocking(
         staged_path,
         relative_path: format!("images/{final_id}.{extension}"),
         size_bytes,
+    })
+}
+
+fn stage_bytes_blocking(
+    configured: &ConfiguredRoot,
+    bytes: &[u8],
+    token: &str,
+    final_id: &str,
+) -> Result<StagedImport, String> {
+    // The bytes are owned and immutable here, so unlike a picked file there is
+    // no source that can change mid-copy and no need to re-sniff the result.
+    let (format, _, _) = detect_format_in_memory(bytes)?;
+    let extension = extension_for_format(format)?;
+    let staging_root = &configured.staging_root;
+    fs::create_dir_all(staging_root).map_err(|error| {
+        format!(
+            "Failed to prepare image staging directory {}: {error}",
+            staging_root.display()
+        )
+    })?;
+    let staged_path = staging_root.join(format!("{token}.stage"));
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged_path)
+        .map_err(|error| {
+            format!(
+                "Failed to create staged image {}: {error}",
+                staged_path.display()
+            )
+        })?;
+    // Same durability as stage_import: commit renames this file into assets/
+    // and the database then points at it.
+    if let Err(error) = output.write_all(bytes).and_then(|()| output.sync_all()) {
+        drop(output);
+        let _ = fs::remove_file(&staged_path);
+        return Err(format!("Failed to stage downloaded image: {error}"));
+    }
+
+    Ok(StagedImport {
+        generation: configured.generation,
+        staged_path,
+        relative_path: format!("images/{final_id}.{extension}"),
+        size_bytes: bytes.len() as u64,
     })
 }
 
