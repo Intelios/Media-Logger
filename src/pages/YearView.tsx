@@ -522,26 +522,18 @@ export default function YearView() {
           className="pb-20"
           ariaLabel={`${year} collection entries`}
           lightSource={castsCardLight}
-          renderItem={(entry) => {
-            const isGameEntry = (entry.entry_type || "").toLowerCase().includes("game");
-            const hasCardGlow = entry.review_score === 10 || (isGameEntry && entry.is_platinum === 1);
-            return (
-              <div
-                className={`transition-all duration-300 ${hasCardGlow ? 'overflow-visible' : 'cv-auto'}`}
-              >
-                <MediaCard
-                  entry={entry}
-                  imagePriority="auto"
-                  onEdit={handleEditFromCard}
-                  onDelete={handleDelete}
-                  onDuplicate={handleDuplicate}
-                  onNavigateToParent={handleNavigateToParent}
-                  awards={entry.id ? awardsMap.get(entry.id) : undefined}
-                  profileKeys={profileKeys}
-                />
-              </div>
-            );
-          }}
+          renderItem={(entry) => (
+            <MediaCard
+              entry={entry}
+              imagePriority="auto"
+              onEdit={handleEditFromCard}
+              onDelete={handleDelete}
+              onDuplicate={handleDuplicate}
+              onNavigateToParent={handleNavigateToParent}
+              awards={entry.id ? awardsMap.get(entry.id) : undefined}
+              profileKeys={profileKeys}
+            />
+          )}
         />
       ) : entries.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-gray-500">

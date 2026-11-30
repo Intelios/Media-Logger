@@ -94,30 +94,6 @@ html.animations-scrolling :is(
   animation-play-state: paused !important;
 }
 
-.cv-auto {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 420px;
-  /* Pad the containment box so the card's hover lift/scale never clips
-     against the content-visibility boundary on un-hover. */
-  padding-top: 8px;
-  margin-top: -8px;
-}
-
-/* content-visibility: auto implies paint containment, which clips the card's
-   hover lift/scale (rounded corners, border, shadow). Drop containment while
-   hovered so the hover effect can overflow; off-screen skipping is preserved
-   for every non-hovered card. */
-.cv-auto:hover {
-  content-visibility: visible;
-}
-
-/* A virtualized grid already keeps only nearby rows in the DOM, and it places
-   rows by measuring them. A skipped card would report the 420px placeholder,
-   then resize once it rendered, shifting every row below it mid-scroll. */
-[data-virtualized="true"] .cv-auto {
-  content-visibility: visible;
-}
-
 /* Theme CSS Variables - defaults set here, overridden by ThemeContext */
 :root {
   /* Color theme */
