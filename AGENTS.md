@@ -6,8 +6,6 @@ Desktop media tracker built with Tauri v2, React 19, TypeScript, and Tailwind v3
 
 - **Autonomous commits:** Agents are permitted to commit completed work directly without asking for user permission or approval.
 - **Commit messages:** Every commit **must** have a concise imperative title line, a blank line, and a clear description body explaining *what* changed and *why*.
-- **Git hygiene:** Stage specific files (never blind `git add -A` over untracked scratch files), verify `npm run build` (and `cargo check` inside `src-tauri/` if Rust changed) before committing, and create new commits rather than amending. Still ask before pushing, force-pushing, or rewriting history.
-- **Data safety:** **Never** launch, focus, automate, or read data from the production `Media Logger` app (`com.medialogger.data`). Only run and test against `Media Logger Development` (`com.medialogger.dev`).
 
 ## Commands
 
