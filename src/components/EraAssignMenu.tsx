@@ -56,7 +56,12 @@ export function EraAssignMenu({ eras, currentEraId, onAssign }: EraAssignMenuPro
           open ? "opacity-100" : "opacity-0 group-hover:opacity-100",
           current
             ? "border border-white/30 text-white hover:brightness-110"
-            : "bg-black/50 backdrop-blur-sm border border-white/10 hover:bg-black/70 hover:border-white/20 text-white/80 hover:text-white"
+            // Blur only while the button shows: a backdrop-filter at opacity 0
+            // still costs a compositing pass on every card in the grid.
+            : cn(
+                "bg-black/50 border border-white/10 hover:bg-black/70 hover:border-white/20 text-white/80 hover:text-white",
+                open ? "backdrop-blur-sm" : "group-hover:backdrop-blur-sm"
+              )
         )}
         style={current ? { background: current.color } : undefined}
       >

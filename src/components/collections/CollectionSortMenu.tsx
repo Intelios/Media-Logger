@@ -58,7 +58,7 @@ export function CollectionSortMenu({ mode, onChange }: CollectionSortMenuProps) 
       {isOpen && (
         <div
           role="menu"
-          className="absolute right-0 mt-2 w-64 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden backdrop-blur-3xl p-1.5 space-y-0.5"
+          className="absolute right-0 mt-2 w-64 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden p-1.5 space-y-0.5"
         >
           {COLLECTION_SORT_OPTIONS.map(option => {
             const isActive = option.mode === mode;

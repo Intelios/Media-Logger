@@ -626,12 +626,14 @@ export default function SearchPage() {
       className={variant === "hero" ? "w-full" : "min-w-0 flex-1 max-w-3xl"}
     >
       <div className="relative">
-        <motion.div
-          animate={{ opacity: variant === "hero" ? 0.5 : 0 }}
-          transition={{ duration: 0.2 }}
-          className="pointer-events-none absolute inset-0 rounded-2xl blur-xl"
-          style={{ background: `linear-gradient(to right, color-mix(in srgb, var(--color-primary) 20%, transparent), color-mix(in srgb, var(--color-secondary) 20%, transparent))` }}
-        />
+        {/* Hero only: each variant is its own mount, so the header's copy only
+            ever sat at opacity 0 while keeping a 24px filter layer alive. */}
+        {variant === "hero" && (
+          <div
+            className="pointer-events-none absolute inset-0 rounded-2xl opacity-50 blur-xl"
+            style={{ background: `linear-gradient(to right, color-mix(in srgb, var(--color-primary) 20%, transparent), color-mix(in srgb, var(--color-secondary) 20%, transparent))` }}
+          />
+        )}
         <div className="relative bg-white/5 border border-white/10 rounded-2xl p-1 backdrop-blur-sm">
           <div className="relative flex items-center">
             <SearchIcon className="absolute left-4 text-gray-400" size={20} />

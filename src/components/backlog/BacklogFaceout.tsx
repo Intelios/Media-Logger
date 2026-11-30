@@ -119,7 +119,7 @@ export function BacklogFaceout({
           type="button"
           aria-label={`Actions for ${item.name}`}
           onClick={(event) => openMenu(event, event.currentTarget)}
-          className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100"
+          className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 opacity-0 transition-opacity hover:bg-black/75 focus-visible:opacity-100 focus-visible:backdrop-blur-sm group-hover:opacity-100 group-hover:backdrop-blur-sm"
         >
           <MoreVertical size={13} className="text-white" />
         </button>

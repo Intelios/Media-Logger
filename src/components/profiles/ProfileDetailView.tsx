@@ -311,7 +311,7 @@ export function ProfileDetailView({
             {!isCropEditing && !hasHeaderImage && (
               <button
                 onClick={handleUpdateImage}
-                className="absolute inset-0 z-10 bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all cursor-pointer backdrop-blur-sm"
+                className="absolute inset-0 z-10 bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 group-hover:backdrop-blur-sm transition-all cursor-pointer"
               >
                 <Camera size={36} className="text-white" />
                 <span className="sr-only">Add profile image</span>

@@ -58,12 +58,12 @@ export function TimelineCard({
     </div>
   );
   const cornerBadge = isFirst ? (
-    <div className="flex items-center gap-1 bg-green-500/90 text-white text-xs font-bold px-2 py-1 rounded-full shadow-lg backdrop-blur-sm">
+    <div className="flex items-center gap-1 bg-green-500/90 text-white text-xs font-bold px-2 py-1 rounded-full shadow-lg">
       <Flag size={12} />
       <span>First</span>
     </div>
   ) : isLast ? (
-    <div className="flex items-center gap-1 bg-rose-500/90 text-white text-xs font-bold px-2 py-1 rounded-full shadow-lg backdrop-blur-sm">
+    <div className="flex items-center gap-1 bg-rose-500/90 text-white text-xs font-bold px-2 py-1 rounded-full shadow-lg">
       <Flame size={12} />
       <span>Latest</span>
     </div>
@@ -167,7 +167,7 @@ export function ProfileCard({
     <div className="group relative h-full">
       <button
         onClick={() => onClick(profile)}
-        className={`relative bg-gradient-to-br from-white/[0.08] to-white/[0.02] backdrop-blur-sm border ${typeConfig.borderColor} rounded-2xl overflow-hidden hover:border-white/25 transition-all duration-300 text-left h-32 w-full flex items-stretch hover:scale-[1.02] hover:shadow-2xl ${typeConfig.shadowColor}`}
+        className={`relative bg-gradient-to-br from-white/[0.08] to-white/[0.02] border ${typeConfig.borderColor} rounded-2xl overflow-hidden hover:border-white/25 transition-all duration-300 text-left h-32 w-full flex items-stretch hover:scale-[1.02] hover:shadow-2xl ${typeConfig.shadowColor}`}
       >
         {hasImage ? (
           <CoverImage
@@ -209,7 +209,7 @@ export function ProfileCard({
         <button
           ref={menuButtonRef}
           onClick={handleMenuClick}
-          className={`p-1.5 bg-black/50 backdrop-blur-sm rounded-full transition-all hover:bg-black/70 ${menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+          className={`p-1.5 bg-black/50 rounded-full transition-all hover:bg-black/70 ${menuOpen ? 'opacity-100 backdrop-blur-sm' : 'opacity-0 group-hover:opacity-100 group-hover:backdrop-blur-sm'}`}
         >
           <MoreVertical size={16} className="text-white" />
         </button>

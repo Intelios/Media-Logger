@@ -239,7 +239,7 @@ function CardFace({
           aria-label={`Expand image of ${entry.name}`}
           className="group/expand absolute inset-0 z-10 cursor-zoom-in rounded-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
         >
-          <span className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1.5 text-[11px] font-medium text-white/90 opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover/expand:opacity-100 group-focus-visible/expand:opacity-100">
+          <span className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1.5 text-[11px] font-medium text-white/90 opacity-0 transition-opacity duration-200 group-hover/expand:opacity-100 group-hover/expand:backdrop-blur-sm group-focus-visible/expand:opacity-100 group-focus-visible/expand:backdrop-blur-sm">
             <ZoomIn size={14} />
             Expand
           </span>

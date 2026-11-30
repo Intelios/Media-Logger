@@ -156,7 +156,7 @@ export function CollectionItemPicker({
                       <div
                         className={cn(
                           "flex h-8 w-8 items-center justify-center rounded-full border text-white shadow-lg transition-all",
-                          isSelected ? "border-primary bg-primary" : "border-white/20 bg-black/55 backdrop-blur-sm"
+                          isSelected ? "border-primary bg-primary" : "border-white/20 bg-black/65"
                         )}
                       >
                         {isSelected ? (

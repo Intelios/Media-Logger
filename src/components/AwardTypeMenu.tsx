@@ -82,7 +82,7 @@ export function AwardTypeMenu({ value, onChange, className, onOpenChange }: Awar
       {isOpen && (
         <div
           role="menu"
-          className="absolute left-0 mt-2 w-48 max-h-72 overflow-y-auto custom-scrollbar bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 backdrop-blur-3xl p-1.5 space-y-0.5"
+          className="absolute left-0 mt-2 w-48 max-h-72 overflow-y-auto custom-scrollbar bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 p-1.5 space-y-0.5"
         >
           {options.map(option => {
             const isActive = option.value === value;

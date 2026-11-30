@@ -130,7 +130,7 @@ export function MultiSelectFilter({ options, selected, onChange, label = "Filter
       )}
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-56 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden backdrop-blur-3xl p-1">
+        <div className="absolute right-0 mt-2 w-56 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden p-1">
           {/* Header Actions */}
           <div className="p-2 border-b border-white/5 mb-1">
             <button 

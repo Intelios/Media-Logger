@@ -165,7 +165,7 @@ export function AutocompleteInput({
       {isOpen && (
         <div
           ref={listRef}
-          className="absolute left-0 right-0 mt-1.5 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden backdrop-blur-3xl p-1"
+          className="absolute left-0 right-0 mt-1.5 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden p-1"
         >
           <div className="max-h-48 overflow-y-auto custom-scrollbar space-y-0.5">
             {filtered.map((suggestion, i) => (

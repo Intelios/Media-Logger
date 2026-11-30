@@ -29,7 +29,9 @@ import { MultiSelectFilter } from "./MultiSelectFilter";
 // does a frosted layer fade in behind its content so it stays legible over
 // cover art. The blur covers the bar's own area only, and sits on a sibling
 // layer rather than the bar itself: a backdrop-filter on the bar would make it
-// the backdrop root for its dropdowns.
+// the backdrop root for its dropdowns. The blur is only applied while stuck: a
+// backdrop-filter at opacity 0 still keeps its compositing pass alive, and an
+// unstuck bar sits in flow with nothing scrolling under it to blur.
 
 export type StatusFilter = boolean | null;
 export type StatusKey = "localCopy" | "rewatch" | "subtitles";
@@ -169,8 +171,8 @@ export function YearViewToolbar({
       <div
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-0 rounded-2xl bg-[rgba(26,26,29,0.82)] backdrop-blur-xl backdrop-saturate-150 transition-opacity duration-200",
-          stuck ? "opacity-100" : "opacity-0"
+          "pointer-events-none absolute inset-0 rounded-2xl bg-[rgba(26,26,29,0.82)] transition-opacity duration-200",
+          stuck ? "opacity-100 backdrop-blur-xl backdrop-saturate-150" : "opacity-0"
         )}
       />
       {/* p-[11px] = the old 1px border + p-2.5, so the bar keeps its size. */}

@@ -109,7 +109,7 @@ function CustomSelect({
       </button>
       {isOpen && (
         <div
-          className="absolute left-0 z-[60] mt-2 w-full min-w-[140px] overflow-hidden rounded-xl p-1 shadow-2xl backdrop-blur-3xl"
+          className="absolute left-0 z-[60] mt-2 w-full min-w-[140px] overflow-hidden rounded-xl p-1 shadow-2xl"
           style={{ backgroundColor: "var(--color-surface)", border: "1px solid var(--color-border)" }}
         >
           <div role="listbox" className="custom-scrollbar max-h-48 space-y-0.5 overflow-y-auto">
