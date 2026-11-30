@@ -2,7 +2,12 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { installOverscrollGuard } from "./lib/overscroll-guard";
-import './index.css'
+import { installDebugInstrumentation } from "./lib/debug-store";
+import './index.css';
+
+if (import.meta.env.MODE !== "production") {
+  installDebugInstrumentation();
+}
 
 installOverscrollGuard();
 

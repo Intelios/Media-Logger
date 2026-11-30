@@ -28,6 +28,8 @@ import {
 import { getNavigationYears } from "../lib/settings";
 import { formatDate } from "../lib/dates";
 import { mediaQueryKeys, queryClient } from "../lib/query-client";
+import { recordPerformanceSample } from "../lib/performance-diagnostics";
+import { recordStatsWorkerStatus } from "../lib/debug-store";
 import type {
   StatsWorkerRequest,
   StatsWorkerResponse,
@@ -212,11 +214,17 @@ export default function StatsPage() {
     void loadYearEntries();
   }, [loadYearEntries, adultEnabled]);
 
+  const derivationStartedAtRef = useRef<Map<number, number>>(new Map());
+
   const useSynchronousWorkerFallback = useCallback((reason: unknown) => {
     console.warn("[Stats] Worker unavailable; using synchronous derivation.", reason);
     workerRef.current?.terminate();
     workerRef.current = null;
     setWorkerMode("synchronous");
+    recordStatsWorkerStatus({
+      mode: "synchronous",
+      lastError: reason instanceof Error ? reason.message : String(reason),
+    });
   }, []);
 
   useEffect(() => {
@@ -250,6 +258,10 @@ export default function StatsPage() {
           // worker. Truly fatal failures surface through the Worker "error"
           // event below, which still falls back synchronously.
           console.error("[Stats] Worker derivation failed (recoverable):", message.message);
+          recordStatsWorkerStatus({
+            mode: "worker",
+            lastError: message.message,
+          });
           return;
         }
 
@@ -259,6 +271,22 @@ export default function StatsPage() {
           const comparison = comparisonDatasetRef.current;
           if (!comparison || comparison.version !== message.comparisonVersion) return;
         }
+        const startedAt = derivationStartedAtRef.current.get(message.requestId);
+        derivationStartedAtRef.current.delete(message.requestId);
+        const elapsedMs = startedAt != null ? performance.now() - startedAt : null;
+        if (elapsedMs != null) {
+          recordPerformanceSample("stats", "worker-derive", elapsedMs, {
+            year: active.year,
+            entries: active.entries.length,
+          });
+        }
+        recordStatsWorkerStatus({
+          mode: "worker",
+          activeYear: active.year,
+          entryCount: active.entries.length,
+          lastDeriveDurationMs: elapsedMs != null ? Math.round(elapsedMs * 100) / 100 : null,
+          lastError: null,
+        });
         setDerivedResult(message);
       });
       worker.addEventListener("error", (event) => {
@@ -266,6 +294,7 @@ export default function StatsPage() {
         useSynchronousFallback(event.message || "Stats worker failed to load.");
       });
       setWorkerMode("worker");
+      recordStatsWorkerStatus({ mode: "worker", lastError: null });
     } catch (error) {
       useSynchronousFallback(error);
     }
@@ -450,14 +479,17 @@ export default function StatsPage() {
 
       if (workerMode === "worker" && workerRef.current) {
         try {
+          derivationStartedAtRef.current.set(requestId, performance.now());
           workerRef.current.postMessage(request);
         } catch (error) {
+          derivationStartedAtRef.current.delete(requestId);
           useSynchronousWorkerFallback(error);
         }
         return;
       }
 
       try {
+        const started = performance.now();
         const result = derivePlateSelection(
           activeDataset.entries,
           activeDataset.year,
@@ -467,7 +499,19 @@ export default function StatsPage() {
             ? { entries: usableComparison.entries, year: usableComparison.year }
             : null,
         );
+        const elapsedMs = performance.now() - started;
         if (requestId !== latestDerivationRef.current) return;
+        recordPerformanceSample("stats", "sync-derive", elapsedMs, {
+          year: activeDataset.year,
+          entries: activeDataset.entries.length,
+        });
+        recordStatsWorkerStatus({
+          mode: "synchronous",
+          activeYear: activeDataset.year,
+          entryCount: activeDataset.entries.length,
+          lastDeriveDurationMs: Math.round(elapsedMs * 100) / 100,
+          lastError: null,
+        });
         setDerivedResult({
           type: "result",
           requestId,

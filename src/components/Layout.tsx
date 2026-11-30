@@ -1,21 +1,24 @@
 import { Children, isValidElement, useState, useEffect, useCallback, useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
-import { Home, BarChart3, Search, Award, Users, Layers, Plus, ChevronDown, ChevronRight, PanelLeftClose, PanelLeft, Settings, PartyPopper, Bookmark, Database, X, RefreshCw, Gauge } from "lucide-react";
+import { Home, BarChart3, Search, Award, Users, Layers, Plus, ChevronDown, ChevronRight, PanelLeftClose, PanelLeft, Settings, PartyPopper, Bookmark, Database, X, RefreshCw, Bug } from "lucide-react";
 import { cn } from "../lib/utils_ui";
 import { EntryForm } from "./EntryForm";
 import { WelcomeScreen } from "./WelcomeScreen";
 import { useHoverTooltip } from "./HoverTooltip";
 import { IS_MACOS } from "../lib/platform";
 import { dbService, type MediaEntry, DB_FILENAME, DB_MIGRATED_FLAG_KEY } from "../lib/db";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { shouldShowWelcome } from "../lib/onboarding-logic";
 import { getNavigationYears } from "../lib/settings";
 import { getAvailableNavigationYears, getCurrentYearString, NAVIGATION_YEARS_UPDATED_EVENT } from "../lib/navigation-years";
-import { IS_DEV_OR_PERFORMANCE_BUILD } from "../lib/performance-mode";
+import { IS_DEBUG_BUILD } from "../lib/performance-mode";
 import { MainScrollContainerProvider } from "../lib/scroll-container";
 import { isMacPlatform } from "../lib/overscroll-guard";
 import { recordRouteCommit } from "../lib/performance-diagnostics";
+import { toggleDebugHud, useDebugStore } from "../lib/debug-store";
+import { RouteErrorBoundary } from "./RouteErrorBoundary";
 
 function getShortcutLabel(key: string): string {
   return isMacPlatform() ? `⌘${key}` : `Ctrl+${key}`;
@@ -74,6 +77,8 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
   const [showDbMigratedBanner, setShowDbMigratedBanner] = useState(false);
   const [dbInitializationError, setDbInitializationError] = useState<string | null>(null);
   const [isRetryingDatabase, setIsRetryingDatabase] = useState(false);
+  const debugSnapshot = useDebugStore();
+  const debugErrorCount = debugSnapshot.unreadErrorCount;
   const navigate = useNavigate();
   const location = useLocation();
   const { bindTooltip } = useHoverTooltip();
@@ -164,6 +169,7 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
     let cancelled = false;
     let offNav: (() => void) | undefined;
     let offNewEntry: (() => void) | undefined;
+    let offDebugHud: (() => void) | undefined;
 
     listen<string>("menu-navigate", (event) => {
       routeStartedAtRef.current = performance.now();
@@ -180,18 +186,68 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
       else offNewEntry = fn;
     });
 
+    if (IS_DEBUG_BUILD) {
+      listen("menu-toggle-debug-hud", () => {
+        toggleDebugHud();
+      }).then((fn) => {
+        if (cancelled) fn();
+        else offDebugHud = fn;
+      });
+    }
+
+    const handleCustomDebugNav = (event: Event) => {
+      const custom = event as CustomEvent<{ path?: string }>;
+      const target = custom.detail?.path ?? "/debug";
+      routeStartedAtRef.current = performance.now();
+      navigate(target);
+    };
+    if (IS_DEBUG_BUILD) {
+      window.addEventListener("media-logger:debug-navigate", handleCustomDebugNav);
+    }
+
     return () => {
       cancelled = true;
       offNav?.();
       offNewEntry?.();
+      offDebugHud?.();
+      if (IS_DEBUG_BUILD) {
+        window.removeEventListener("media-logger:debug-navigate", handleCustomDebugNav);
+      }
     };
   }, [navigate]);
 
-  // Windows/Linux do not use the native macOS menu bar, so handle shortcuts here.
+  // Windows/Linux do not use the native macOS menu bar, so handle shortcuts here
+  // (plus fallback debug shortcuts in browser preview / non-macOS builds).
   useEffect(() => {
-    if (isMacPlatform()) return;
-
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (IS_DEBUG_BUILD && (event.metaKey || event.ctrlKey)) {
+        const lower = event.key.toLowerCase();
+        if (event.shiftKey && !event.altKey && lower === "d") {
+          if (!isMacPlatform() || !("__TAURI_INTERNALS__" in window)) {
+            event.preventDefault();
+            toggleDebugHud();
+          }
+          return;
+        }
+        if (event.altKey && !event.shiftKey && lower === "d") {
+          if (!isMacPlatform() || !("__TAURI_INTERNALS__" in window)) {
+            event.preventDefault();
+            routeStartedAtRef.current = performance.now();
+            navigate("/debug");
+          }
+          return;
+        }
+        if (event.altKey && !event.shiftKey && lower === "i") {
+          if (!isMacPlatform()) {
+            event.preventDefault();
+            void invoke("debug_open_devtools").catch(() => {});
+          }
+          return;
+        }
+      }
+
+      if (isMacPlatform()) return;
+
       if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || isEditableShortcutTarget(event.target)) {
         return;
       }
@@ -428,8 +484,14 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
               <LayoutGroup id="sidebar-nav">
                 <StaggerContainer isCollapsed={isCollapsed}>
                   <NavItem to="/settings" icon={<Settings size={18} />} label="Settings" shortcut={getShortcutLabel(",")} isCompact={isCompact} />
-                  {IS_DEV_OR_PERFORMANCE_BUILD && (
-                    <NavItem to="/performance" icon={<Gauge size={18} />} label="Performance" isCompact={isCompact} />
+                  {IS_DEBUG_BUILD && (
+                    <NavItem
+                      to="/debug"
+                      icon={<Bug size={18} />}
+                      label="Debug"
+                      badge={debugErrorCount > 0 ? String(debugErrorCount) : undefined}
+                      isCompact={isCompact}
+                    />
                   )}
                 </StaggerContainer>
               </LayoutGroup>
@@ -545,7 +607,13 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
             </button>
           </div>
         )}
-        <Outlet />
+        <RouteErrorBoundary
+          routeKey={location.pathname}
+          onNavigateHome={() => navigate("/")}
+          onNavigateDebug={IS_DEBUG_BUILD ? () => navigate("/debug?tab=console") : undefined}
+        >
+          <Outlet />
+        </RouteErrorBoundary>
         </main>
         </MainScrollContainerProvider>
       </div>

@@ -17,10 +17,7 @@ import {
   mediaQueryKeys,
   queryClient,
 } from "./lib/query-client";
-import {
-  IS_DEVELOPMENT_BUILD,
-  prepareIsolatedBuildEnvironment,
-} from "./lib/performance-mode";
+import { prepareIsolatedBuildEnvironment } from "./lib/performance-mode";
 import { recordReactCommit } from "./lib/performance-diagnostics";
 import { dbService } from "./lib/db";
 
@@ -65,13 +62,17 @@ const routeChunks: Record<string, RouteChunk> = {
   backlog: createPreloadableRoute(() => import("./pages/Backlog")),
 };
 
-// Debug & Performance Lab builds only. The literal `import.meta.env.MODE !==
-// "production"` must be inlined here (rather than referencing the exported
-// constant) so Rollup can fold it to false before it decides which chunks to
-// emit — that is what keeps the Performance page chunk out of release bundles.
+// Development builds only. The literal `import.meta.env.MODE !== "production"`
+// must be inlined here so Rollup folds it to false before chunk emission and
+// omits both DebugPage and DebugHud from release bundles.
 if (import.meta.env.MODE !== "production") {
-  routeChunks.performance = createPreloadableRoute(() => import("./pages/Performance"));
+  routeChunks.debug = createPreloadableRoute(() => import("./pages/Debug"));
 }
+
+const DebugHudLazy =
+  import.meta.env.MODE !== "production"
+    ? lazy(() => import("./components/debug/DebugHud"))
+    : undefined;
 
 const Dashboard = routeChunks.dashboard.Component;
 const YearView = routeChunks.year.Component;
@@ -83,8 +84,8 @@ const CollectionsPage = routeChunks.collections.Component;
 const SettingsPage = routeChunks.settings.Component;
 const ReviewPage = routeChunks.review.Component;
 const BacklogPage = routeChunks.backlog.Component;
-const PerformancePage = import.meta.env.MODE !== "production"
-  ? routeChunks.performance?.Component
+const DebugPage = import.meta.env.MODE !== "production"
+  ? routeChunks.debug?.Component
   : undefined;
 
 function prefetchRouteChunk(pathname: string): void {
@@ -98,8 +99,8 @@ function prefetchRouteChunk(pathname: string): void {
   else if (pathname.startsWith("/settings")) routeChunks.settings.preload();
   else if (pathname.startsWith("/review")) routeChunks.review.preload();
   else if (pathname.startsWith("/backlog")) routeChunks.backlog.preload();
-  else if (import.meta.env.MODE !== "production" && pathname.startsWith("/performance")) {
-    routeChunks.performance?.preload();
+  else if (import.meta.env.MODE !== "production" && pathname.startsWith("/debug")) {
+    routeChunks.debug?.preload();
   }
 }
 
@@ -119,16 +120,6 @@ function RouteFallback() {
 
 function LazyRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<RouteFallback />}>{children}</Suspense>;
-}
-
-function DevelopmentBuildBadge() {
-  if (!IS_DEVELOPMENT_BUILD) return null;
-
-  return (
-    <div className="development-build-badge" role="status" aria-label="Development build using isolated test data">
-      Development · Test Data Only
-    </div>
-  );
 }
 
 function AppBootstrap() {
@@ -186,9 +177,13 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <AppBootstrap />
       <ThemeProvider>
-        <DevelopmentBuildBadge />
         <MutationErrorToast />
         <HoverTooltipProvider>
+          {import.meta.env.MODE !== "production" && DebugHudLazy && (
+            <Suspense fallback={null}>
+              <DebugHudLazy />
+            </Suspense>
+          )}
           <Profiler id="RoutedApp" onRender={recordReactCommit}>
             <BrowserRouter>
               <Routes>
@@ -204,9 +199,12 @@ function App() {
                   <Route path="review" element={<LazyRoute><ReviewPage /></LazyRoute>} />
                   <Route path="settings" element={<LazyRoute><SettingsPage /></LazyRoute>} />
 
-                  {/* Debug & Performance Lab builds only — absent from release bundles */}
-                  {import.meta.env.MODE !== "production" && PerformancePage && (
-                    <Route path="performance" element={<LazyRoute><PerformancePage /></LazyRoute>} />
+                  {/* Development builds only — absent from release bundles */}
+                  {import.meta.env.MODE !== "production" && DebugPage && (
+                    <>
+                      <Route path="debug" element={<LazyRoute><DebugPage /></LazyRoute>} />
+                      <Route path="performance" element={<Navigate to="/debug" replace />} />
+                    </>
                   )}
 
                   {/* Fallback */}

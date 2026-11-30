@@ -14,7 +14,6 @@ Desktop media tracker built with Tauri v2, React 19, TypeScript, and Tailwind v3
 | `npm run build` | `tsc && vite build` — primary static check (`strict`, `noUnusedLocals`, `noUnusedParameters`). |
 | `npm run tauri:dev` | Launches `Media Logger Development` (`com.medialogger.dev`, isolated test DB). **Only allowed way to run Tauri in dev.** |
 | `npm run dev` | Browser-only Vite server (`:1420`). Native DB/FS/image invokes throw; glass/MCP no-op. |
-| `npm run tauri:perf:dev` | Launches Performance Lab (`com.medialogger.perf`, synthetic data only). |
 | `npm run tauri build` | Production desktop bundle (`com.medialogger.data`). |
 
 - **Never run `npm run tauri dev` (without the colon):** `lib.rs` aborts startup if a debug binary runs under the production identifier.
@@ -27,7 +26,7 @@ Desktop media tracker built with Tauri v2, React 19, TypeScript, and Tailwind v3
 - **Tauri lockstep:** `@tauri-apps/*` npm packages and `src-tauri/Cargo.toml` crates (`tauri`, `tauri-build`, `tauri-plugin-*`) must stay on matching major/minor versions or startup hard-errors.
 - **Framer Motion overrides:** `framer-motion` is pinned alongside `motion-dom` and `motion-utils` in `package.json` `overrides`—update them together.
 - **Router:** React Router v8 — always import from `"react-router"`, never `"react-router-dom"`.
-- **Vite performance alias:** `vite.config.ts` aliases `react-dom/client` → `react-dom/profiling` in `performance` mode only. Never alias bare `react-dom` (causes circular self-import).
+- **Debug chunk gating:** Inline `import.meta.env.MODE !== "production"` at dynamic `import()` sites in `src/App.tsx` so Rollup strips `/debug` and `DebugHud` from release bundles.
 - **No auto-updater:** No updater plugin exists; never reference auto-update.
 
 ### UI & Styling
@@ -51,10 +50,10 @@ Desktop media tracker built with Tauri v2, React 19, TypeScript, and Tailwind v3
 
 ## Codebase Map
 
-- `src/App.tsx` — Providers, `AppBootstrap` (image service init, delayed prewarm, invalidation bridge), lazy routes (`/`, `/year/:year`, `/search`, `/stats`, `/profiles`, `/awards`, `/collections`, `/backlog`, `/review`, `/settings`, plus dev/perf-only `/performance`).
+- `src/App.tsx` — Providers, `AppBootstrap` (image service init, delayed prewarm, invalidation bridge), lazy routes (`/`, `/year/:year`, `/search`, `/stats`, `/profiles`, `/awards`, `/collections`, `/backlog`, `/review`, `/settings`, plus dev-only `/debug` and floating `DebugHud`).
 - `src/pages/` & `src/components/` — Screen views and feature UI:
   - **Home (`Dashboard.tsx`, `components/home/`):** Full-bleed hero art faded with a CSS mask (never solid colour, preserving glass backdrop), palette scrim, container-queried `HomePosterCard` shelf, `OnThisDayCard`s. Shares `src/lib/entry-context.tsx` rather than importing `MediaCard`.
   - **Stats (`Stats.tsx`, `components/stats/plate/`, `lib/stats-logic.ts`, `workers/stats-worker.ts`):** Fixed non-scrolling 12-col viewport ("Plate"). Fetches thin `StatsEntry` rows once per year; range narrowing and type chips filter in JS without refetching or re-transferring datasets. Main-thread fallback and worker path must stay identical.
   - **Cover framing (`lib/cover-framing.ts`):** Render-time `{x, y, scale}` JSON in `entries.cover_framing` (`object-position` + `scale()`, hero srcset when zoomed); never modifies image files.
   - **Backlog / Collections / Profiles / Review / Awards:** Feature logic in `src/lib/<feature>/` paired with `src/components/<feature>/`.
-- `src-tauri/src/` — `lib.rs` (app setup, commands, `media://` protocol, macOS window/menu), `database.rs` (migrations, backup import/export, bulk reorders), `image_service.rs` (derivatives, cache, palettes), `cover_search.rs` (metadata/art providers), `glass.rs` (Liquid Glass / vibrancy), `mcp.rs` (local MCP server), `perf_fixture.rs` (perf-only synthetic data).
+- `src-tauri/src/` — `lib.rs` (app setup, commands, `media://` protocol, macOS window/menu), `database.rs` (migrations, backup import/export, bulk reorders), `image_service.rs` (derivatives, cache, palettes), `cover_search.rs` (metadata/art providers), `glass.rs` (Liquid Glass / vibrancy), `mcp.rs` (local MCP server), `debug_tools.rs` & `perf_fixture.rs` (dev-only diagnostics, read-only SQL explorer, DB reset, synthetic fixtures).

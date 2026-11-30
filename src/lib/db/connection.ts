@@ -2,6 +2,7 @@ import Database from '@tauri-apps/plugin-sql';
 import { join } from '@tauri-apps/api/path';
 import { exists, copyFile, stat, remove } from '@tauri-apps/plugin-fs';
 import { getDataDirectory } from '../settings';
+import { recordPerformanceSample } from '../performance-diagnostics';
 import { runMigrations } from './migrations';
 import { notifyEntriesMutated } from './events';
 
@@ -100,6 +101,69 @@ async function migrateLegacyDatabase(dataDir: string): Promise<void> {
   }
 }
 
+const SQL_MUTATION_VERBS = new Set([
+  'INSERT',
+  'UPDATE',
+  'DELETE',
+  'REPLACE',
+  'CREATE',
+  'DROP',
+  'ALTER',
+  'BEGIN',
+  'COMMIT',
+  'ROLLBACK',
+  'VACUUM',
+  'REINDEX',
+]);
+
+function sqlSpanName(query: string): { name: string; mutating: boolean } {
+  const head = query.trimStart().slice(0, 300);
+  const verb = (/^(\w+)/.exec(head)?.[1] ?? 'sql').toUpperCase();
+  const tableMatch = /(?:FROM|INTO|UPDATE|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+["'`\[]?([\w]+)/i.exec(head);
+  const table = tableMatch?.[1]?.toLowerCase() ?? null;
+  return {
+    name: table ? `sql:${verb.toLowerCase()}:${table}` : `sql:${verb.toLowerCase()}`,
+    mutating: SQL_MUTATION_VERBS.has(verb),
+  };
+}
+
+/**
+ * Dev-only: shadow the plugin's select/execute so every SQL statement — not
+ * just the ones routed through dbService's timed() facade — feeds the
+ * Performance tab span buffers. Facade-level spans still exist and measure
+ * the full service call; these measure the raw statement.
+ */
+function instrumentDatabaseSpans(db: Database): void {
+  if (import.meta.env.MODE === 'production') return;
+
+  const wrapSqlOp = <TArgs extends unknown[], TResult>(
+    original: (...args: TArgs) => Promise<TResult>,
+    sqlIndex: number,
+  ): ((...args: TArgs) => Promise<TResult>) => {
+    return async (...args: TArgs) => {
+      const query = typeof args[sqlIndex] === 'string' ? (args[sqlIndex] as string) : '';
+      const { name, mutating } = sqlSpanName(query);
+      const started = performance.now();
+      try {
+        const result = await original(...args);
+        const rowCount = Array.isArray(result) ? result.length : null;
+        recordPerformanceSample(mutating ? 'mutation' : 'query', name, performance.now() - started, {
+          rows: rowCount,
+        });
+        return result;
+      } catch (error) {
+        recordPerformanceSample(mutating ? 'mutation' : 'query', `${name}:error`, performance.now() - started, {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+    };
+  };
+
+  db.select = wrapSqlOp(db.select.bind(db), 0) as Database['select'];
+  db.execute = wrapSqlOp(db.execute.bind(db), 0) as Database['execute'];
+}
+
 async function resolveDatabasePathUncached(): Promise<string> {
   // Get the current data directory
   const dataDir = await getDataDirectory();
@@ -172,6 +236,7 @@ async function doConnect(dbPath: string): Promise<Database> {
 
   console.log('[DB] Connecting to:', dbPath);
   const candidate = await Database.load(`sqlite:${dbPath}`);
+  instrumentDatabaseSpans(candidate);
   try {
     await runMigrations(candidate);
     // The long-lived connection asks SQLite to refresh planner statistics

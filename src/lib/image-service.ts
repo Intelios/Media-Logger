@@ -10,6 +10,8 @@ export interface ImageServiceStatus {
   recipeVersion: number;
   generation?: number;
   generationLimit: number;
+  availableGenerationSlots?: number;
+  inFlightGenerations?: number;
   memoryEntries: number;
   memoryBytes: number;
   memoryLimitBytes: number;
@@ -17,6 +19,13 @@ export interface ImageServiceStatus {
   diskBytes: number;
   diskLimitBytes: number;
   stagedImports: number;
+  paletteEntries?: number;
+  sourceCacheEntries?: number;
+  memoryHits?: number;
+  diskHits?: number;
+  generatedCount?: number;
+  notModifiedCount?: number;
+  protocolErrors?: number;
 }
 
 export interface ImagePrewarmRequest {

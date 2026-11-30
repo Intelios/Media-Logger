@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertCircle, X } from "lucide-react";
+import { pushDebugLog } from "../lib/debug-store";
 
 // Shared "mutation failed" toast. Mutation handlers (entry save/delete, backlog
 // moves, …) live in plain async functions across pages and modals, so the
@@ -43,9 +44,22 @@ function publish(next: MutationError | null): void {
  */
 export function reportMutationError(message: string, error?: unknown): void {
   let detail: string | null = null;
+  let stack: string | null = null;
   if (error != null) {
     const text = error instanceof Error ? error.message : String(error);
     detail = text.trim() || null;
+    if (error instanceof Error) {
+      stack = error.stack ?? null;
+    }
+  }
+  if (import.meta.env.MODE !== "production") {
+    pushDebugLog({
+      level: "error",
+      source: "mutation-toast",
+      message,
+      detail,
+      stack,
+    });
   }
   publish({ message, detail });
 }

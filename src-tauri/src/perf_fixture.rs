@@ -1,15 +1,15 @@
-//! Synthetic performance corpus generation for the isolated performance app.
+//! Synthetic performance corpus generation for the isolated development app.
 //!
 //! This command deliberately has several independent safety gates. It derives
 //! the destination from Tauri's `AppLocalData` resolver, refuses every bundle
-//! identifier except the performance lab, validates the already-open database
+//! identifier except `com.medialogger.dev`, validates the already-open database
 //! against that exact directory, and has no caller-controlled output path.
 
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_sql::DbInstances;
 
-const PERFORMANCE_IDENTIFIER: &str = "com.medialogger.perf";
+use crate::DEVELOPMENT_IDENTIFIER;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +26,7 @@ pub struct PerformanceFixtureResult {
     award_categories: usize,
     backlog_items: usize,
     bytes_written: u64,
+    backup_path: Option<String>,
     elapsed_ms: u128,
 }
 
@@ -41,9 +42,9 @@ pub async fn generate_performance_fixture(
     database_url: String,
     instances: State<'_, DbInstances>,
 ) -> Result<PerformanceFixtureResult, String> {
-    if app.config().identifier != PERFORMANCE_IDENTIFIER {
+    if app.config().identifier != DEVELOPMENT_IDENTIFIER {
         return Err(
-            "Performance fixtures are available only in the isolated performance lab".to_string(),
+            "Synthetic fixtures are available only in the isolated development build".to_string(),
         );
     }
 
@@ -61,7 +62,7 @@ pub async fn generate_performance_fixture(
 
 #[cfg(debug_assertions)]
 mod implementation {
-    use super::{PERFORMANCE_IDENTIFIER, PerformanceFixtureResult, generate_performance_fixture};
+    use super::{DEVELOPMENT_IDENTIFIER, PerformanceFixtureResult, generate_performance_fixture};
     use image::codecs::gif::{GifEncoder, Repeat};
     use image::codecs::jpeg::JpegEncoder;
     use image::codecs::png::PngEncoder;
@@ -85,7 +86,7 @@ mod implementation {
     const SCHEMA_VERSION: i64 = crate::database::DATABASE_SCHEMA_VERSION;
     const ENTRY_INSERT_BATCH: usize = 32;
     const IMAGE_PROGRESS_BATCH: usize = 50;
-    static FIXTURE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 
     #[derive(Debug, Clone, Copy)]
     enum FixturePreset {
@@ -190,6 +191,7 @@ mod implementation {
     }
 
     struct FixturePaths {
+        root: PathBuf,
         database: PathBuf,
         images: PathBuf,
     }
@@ -231,7 +233,11 @@ mod implementation {
         database_url: String,
         instances: &State<'_, DbInstances>,
     ) -> Result<PerformanceFixtureResult, String> {
-        let _guard = FIXTURE_LOCK.lock().await;
+        // Shares the single destructive-operation lock with resets, restores
+        // and manual backups: a seed must never interleave with another bulk
+        // mutation, and its pre-seed snapshot must never prune a file an
+        // in-flight restore depends on.
+        let _guard = crate::debug_tools::dev_data_lock.lock().await;
         let started = Instant::now();
         let preset = FixturePreset::parse(&preset_value)?;
         let paths = resolve_and_validate_paths(&app, &database_url)?;
@@ -258,6 +264,30 @@ mod implementation {
         // the command, and replacing the expected file while generation runs is
         // treated as a hard failure rather than opening a new location.
         validate_database_url(&database_url, &paths.database)?;
+
+        // The corpus build deletes every application table before inserting.
+        // No row is removed until a consistent VACUUM INTO snapshot of the
+        // current library exists in the backups directory — if the snapshot
+        // cannot be written, generation refuses to start rather than running
+        // destructively unprotected.
+        let backup_path = {
+            let backups_dir = paths.root.join("backups");
+            std::fs::create_dir_all(&backups_dir)
+                .map_err(|error| format!("Failed to prepare backups directory: {error}"))?;
+            let canonical_backups = std::fs::canonicalize(&backups_dir)
+                .map_err(|error| format!("Failed to validate backups directory: {error}"))?;
+            if !canonical_backups.starts_with(&paths.root) {
+                return Err("Backups directory escapes the development app directory".to_string());
+            }
+            let (path, _pruned) = crate::debug_tools::snapshot_database_before_write(
+                &pool,
+                &canonical_backups,
+                "pre-seed",
+            )
+            .await?;
+            Some(path)
+        };
+
         emit_progress(
             &app,
             "database",
@@ -287,6 +317,7 @@ mod implementation {
             award_categories: counts.award_categories,
             backlog_items: counts.backlog_items,
             bytes_written: assets.bytes,
+            backup_path,
             elapsed_ms: started.elapsed().as_millis(),
         })
     }
@@ -313,27 +344,27 @@ mod implementation {
         app: &AppHandle,
         database_url: &str,
     ) -> Result<FixturePaths, String> {
-        if app.config().identifier != PERFORMANCE_IDENTIFIER {
-            return Err("The active application is not the performance lab".to_string());
+        if app.config().identifier != DEVELOPMENT_IDENTIFIER {
+            return Err("The active application is not the isolated development build".to_string());
         }
 
         let requested_root = app
             .path()
             .app_local_data_dir()
-            .map_err(|error| format!("Failed to resolve performance app data: {error}"))?;
+            .map_err(|error| format!("Failed to resolve development app data: {error}"))?;
         fs::create_dir_all(&requested_root)
-            .map_err(|error| format!("Failed to prepare performance app data: {error}"))?;
-        reject_symlink_directory(&requested_root, "performance app data")?;
+            .map_err(|error| format!("Failed to prepare development app data: {error}"))?;
+        reject_symlink_directory(&requested_root, "development app data")?;
         let root = fs::canonicalize(&requested_root)
-            .map_err(|error| format!("Failed to validate performance app data: {error}"))?;
+            .map_err(|error| format!("Failed to validate development app data: {error}"))?;
 
-        if root.file_name().and_then(|name| name.to_str()) != Some(PERFORMANCE_IDENTIFIER)
+        if root.file_name().and_then(|name| name.to_str()) != Some(DEVELOPMENT_IDENTIFIER)
             || root
                 .components()
                 .any(|part| part.as_os_str() == "com.medialogger.data")
         {
             return Err(
-                "Resolved appLocalDataDir does not belong exclusively to the performance lab"
+                "Resolved appLocalDataDir does not belong exclusively to the development build"
                     .to_string(),
             );
         }
@@ -353,6 +384,7 @@ mod implementation {
         let database = root.join(DATABASE_FILENAME);
         validate_database_url(database_url, &database)?;
         Ok(FixturePaths {
+            root,
             database,
             images: canonical_images,
         })
@@ -402,7 +434,7 @@ mod implementation {
             .map_err(|error| format!("Failed to validate the supplied database: {error}"))?;
         if supplied_canonical != expected_canonical || supplied != expected {
             return Err(
-                "The loaded database is not the performance lab's canonical database".to_string(),
+                "The loaded database is not the development build's canonical database".to_string(),
             );
         }
         Ok(())

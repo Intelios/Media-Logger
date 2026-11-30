@@ -1,13 +1,13 @@
 mod cover_search;
 mod database;
+mod debug_tools;
 #[cfg(target_os = "macos")]
 mod glass;
 mod image_service;
 mod mcp;
 mod perf_fixture;
 
-const DEVELOPMENT_IDENTIFIER: &str = "com.medialogger.dev";
-const PERFORMANCE_IDENTIFIER: &str = "com.medialogger.perf";
+pub(crate) const DEVELOPMENT_IDENTIFIER: &str = "com.medialogger.dev";
 
 use same_file::Handle;
 use serde::Serialize;
@@ -1557,6 +1557,14 @@ pub fn run() {
             database::database_export_snapshot,
             database::database_import_backup,
             perf_fixture::generate_performance_fixture,
+            debug_tools::debug_open_devtools,
+            debug_tools::debug_inspect_database,
+            debug_tools::debug_query_readonly,
+            debug_tools::debug_reset_dev_database,
+            debug_tools::debug_backup_dev_database,
+            debug_tools::debug_list_dev_backups,
+            debug_tools::debug_restore_dev_backup,
+            debug_tools::debug_delete_dev_backup,
             mcp::mcp_get_status,
             mcp::mcp_sync_runtime,
             mcp::mcp_set_enabled,
@@ -1581,10 +1589,7 @@ pub fn run() {
         })
         .setup(|app| {
             let app_identifier = app.config().identifier.as_str();
-            if tauri::is_dev()
-                && app_identifier != DEVELOPMENT_IDENTIFIER
-                && app_identifier != PERFORMANCE_IDENTIFIER
-            {
+            if tauri::is_dev() && app_identifier != DEVELOPMENT_IDENTIFIER {
                 return Err(std::io::Error::other(format!(
                     "Refusing to start a development build with identifier '{app_identifier}'. Use `npm run tauri:dev` so Media Logger runs with its isolated development identity and test data."
                 ))
@@ -1769,7 +1774,59 @@ pub fn run() {
                     ],
                 )?;
 
-                // Build the menu bar
+                #[cfg(debug_assertions)]
+                let menu = if app.config().identifier == DEVELOPMENT_IDENTIFIER {
+                    let debug_toggle_hud = MenuItemBuilder::new("Toggle Debug HUD")
+                        .id("debug_toggle_hud")
+                        .accelerator("CmdOrCtrl+Shift+D")
+                        .build(app)?;
+                    let debug_workbench = MenuItemBuilder::new("Open Debug Workbench")
+                        .id("go_debug")
+                        .accelerator("CmdOrCtrl+Alt+D")
+                        .build(app)?;
+                    let debug_inspector = MenuItemBuilder::new("Open Web Inspector")
+                        .id("debug_open_inspector")
+                        .accelerator("CmdOrCtrl+Alt+I")
+                        .build(app)?;
+                    let debug_menu = Submenu::with_items(
+                        app,
+                        "Debug",
+                        true,
+                        &[
+                            &debug_toggle_hud,
+                            &debug_workbench,
+                            &PredefinedMenuItem::separator(app)?,
+                            &debug_inspector,
+                        ],
+                    )?;
+
+                    Menu::with_items(
+                        app,
+                        &[
+                            &app_menu,
+                            &file_menu,
+                            &edit_menu,
+                            &view_menu,
+                            &go_menu,
+                            &debug_menu,
+                            &window_menu,
+                        ],
+                    )?
+                } else {
+                    Menu::with_items(
+                        app,
+                        &[
+                            &app_menu,
+                            &file_menu,
+                            &edit_menu,
+                            &view_menu,
+                            &go_menu,
+                            &window_menu,
+                        ],
+                    )?
+                };
+
+                #[cfg(not(debug_assertions))]
                 let menu = Menu::with_items(
                     app,
                     &[
@@ -1824,6 +1881,26 @@ pub fn run() {
                 }
                 "go_settings" => {
                     let _ = app.emit("menu-navigate", "/settings");
+                }
+                #[cfg(debug_assertions)]
+                "go_debug" => {
+                    if app.config().identifier == DEVELOPMENT_IDENTIFIER {
+                        let _ = app.emit("menu-navigate", "/debug");
+                    }
+                }
+                #[cfg(debug_assertions)]
+                "debug_toggle_hud" => {
+                    if app.config().identifier == DEVELOPMENT_IDENTIFIER {
+                        let _ = app.emit("menu-toggle-debug-hud", ());
+                    }
+                }
+                #[cfg(debug_assertions)]
+                "debug_open_inspector" => {
+                    if app.config().identifier == DEVELOPMENT_IDENTIFIER
+                        && let Some(window) = app.get_webview_window("main")
+                    {
+                        window.open_devtools();
+                    }
                 }
                 _ => {}
             }

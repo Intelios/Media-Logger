@@ -80,6 +80,11 @@ struct ImageServiceInner {
     staged: Mutex<HashMap<String, StagedImport>>,
     disk_entries: AtomicU64,
     disk_bytes: AtomicU64,
+    memory_hits: AtomicU64,
+    disk_hits: AtomicU64,
+    generated_count: AtomicU64,
+    not_modified_count: AtomicU64,
+    protocol_errors: AtomicU64,
     cleanup_running: AtomicBool,
     legacy_thumbnail_cleanup_started: AtomicBool,
 }
@@ -199,6 +204,8 @@ pub struct ImageServiceStatus {
     recipe_version: u32,
     generation: u64,
     generation_limit: usize,
+    available_generation_slots: usize,
+    in_flight_generations: usize,
     memory_entries: usize,
     memory_bytes: u64,
     memory_limit_bytes: u64,
@@ -206,6 +213,13 @@ pub struct ImageServiceStatus {
     disk_bytes: u64,
     disk_limit_bytes: u64,
     staged_imports: usize,
+    palette_entries: usize,
+    source_cache_entries: usize,
+    memory_hits: u64,
+    disk_hits: u64,
+    generated_count: u64,
+    not_modified_count: u64,
+    protocol_errors: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -378,6 +392,11 @@ impl ImageService {
                 staged: Mutex::new(HashMap::new()),
                 disk_entries: AtomicU64::new(0),
                 disk_bytes: AtomicU64::new(0),
+                memory_hits: AtomicU64::new(0),
+                disk_hits: AtomicU64::new(0),
+                generated_count: AtomicU64::new(0),
+                not_modified_count: AtomicU64::new(0),
+                protocol_errors: AtomicU64::new(0),
                 cleanup_running: AtomicBool::new(false),
                 legacy_thumbnail_cleanup_started: AtomicBool::new(false),
             }),
@@ -535,6 +554,27 @@ impl ImageService {
             .lock()
             .map_err(|_| "Image import lock is unavailable".to_string())?
             .len();
+        let palette_entries = self
+            .inner
+            .palettes
+            .lock()
+            .map_err(|_| "Palette cache lock is unavailable".to_string())?
+            .len();
+        let source_cache_entries = self
+            .inner
+            .source_cache
+            .lock()
+            .map_err(|_| "Source cache lock is unavailable".to_string())?
+            .len();
+        let in_flight_generations = self
+            .inner
+            .in_flight
+            .lock()
+            .map_err(|_| "In-flight lock is unavailable".to_string())?
+            .values()
+            .filter(|weak| weak.strong_count() > 0)
+            .count();
+        let available_generation_slots = self.inner.generation_slots.available_permits();
         let (generation, disk_limit_bytes, protocol_base) = configured
             .as_ref()
             .map(|root| {
@@ -552,6 +592,8 @@ impl ImageService {
             recipe_version: RECIPE_VERSION,
             generation,
             generation_limit: GENERATION_CONCURRENCY,
+            available_generation_slots,
+            in_flight_generations,
             memory_entries,
             memory_bytes,
             memory_limit_bytes,
@@ -559,6 +601,13 @@ impl ImageService {
             disk_bytes: self.inner.disk_bytes.load(Ordering::Relaxed),
             disk_limit_bytes,
             staged_imports,
+            palette_entries,
+            source_cache_entries,
+            memory_hits: self.inner.memory_hits.load(Ordering::Relaxed),
+            disk_hits: self.inner.disk_hits.load(Ordering::Relaxed),
+            generated_count: self.inner.generated_count.load(Ordering::Relaxed),
+            not_modified_count: self.inner.not_modified_count.load(Ordering::Relaxed),
+            protocol_errors: self.inner.protocol_errors.load(Ordering::Relaxed),
         })
     }
 
@@ -731,6 +780,7 @@ impl ImageService {
             .get(&prepared.cache_key)
         {
             self.ensure_generation(configured.generation)?;
+            self.inner.memory_hits.fetch_add(1, Ordering::Relaxed);
             return Ok(asset);
         }
 
@@ -740,6 +790,7 @@ impl ImageService {
         {
             self.insert_memory(prepared.cache_key.clone(), asset.clone())?;
             self.ensure_generation(configured.generation)?;
+            self.inner.disk_hits.fetch_add(1, Ordering::Relaxed);
             return Ok(asset);
         }
 
@@ -754,6 +805,7 @@ impl ImageService {
             .get(&prepared.cache_key)
         {
             self.ensure_generation(configured.generation)?;
+            self.inner.memory_hits.fetch_add(1, Ordering::Relaxed);
             return Ok(asset);
         }
         if let Some(asset) =
@@ -761,6 +813,7 @@ impl ImageService {
         {
             self.insert_memory(prepared.cache_key.clone(), asset.clone())?;
             self.ensure_generation(configured.generation)?;
+            self.inner.disk_hits.fetch_add(1, Ordering::Relaxed);
             return Ok(asset);
         }
 
@@ -774,6 +827,7 @@ impl ImageService {
             etag: generated.etag,
         };
         self.insert_memory(prepared_key, asset.clone())?;
+        self.inner.generated_count.fetch_add(1, Ordering::Relaxed);
         Ok(asset)
     }
 
@@ -908,6 +962,11 @@ impl ImageService {
         .map_err(|error| format!("Image cache clear worker failed: {error}"))??;
         self.inner.disk_entries.store(0, Ordering::Relaxed);
         self.inner.disk_bytes.store(0, Ordering::Relaxed);
+        self.inner.memory_hits.store(0, Ordering::Relaxed);
+        self.inner.disk_hits.store(0, Ordering::Relaxed);
+        self.inner.generated_count.store(0, Ordering::Relaxed);
+        self.inner.not_modified_count.store(0, Ordering::Relaxed);
+        self.inner.protocol_errors.store(0, Ordering::Relaxed);
         Ok(result)
     }
 
@@ -1429,7 +1488,10 @@ impl ImageService {
     pub async fn handle_protocol_request(&self, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
         match self.protocol_response(request).await {
             Ok(response) => response,
-            Err(ProtocolError { status, message }) => error_response(status, &message),
+            Err(ProtocolError { status, message }) => {
+                self.inner.protocol_errors.fetch_add(1, Ordering::Relaxed);
+                error_response(status, &message)
+            }
         }
     }
 
@@ -1506,6 +1568,7 @@ impl ImageService {
                         "The data directory changed while this image was loading",
                     ));
                 }
+                self.inner.not_modified_count.fetch_add(1, Ordering::Relaxed);
                 return not_modified_response(prepared.etag);
             }
             self.load_asset_prepared(configured.clone(), prepared, variant)
@@ -1520,6 +1583,7 @@ impl ImageService {
         }
 
         if if_none_match(&request, &asset.etag) {
+            self.inner.not_modified_count.fetch_add(1, Ordering::Relaxed);
             return not_modified_response(asset.etag);
         }
 

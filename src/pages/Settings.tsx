@@ -100,7 +100,7 @@ import {
     type McpStatus
 } from '../lib/mcp';
 import packageJson from '../../package.json';
-import { IS_DATA_DIRECTORY_ISOLATED, IS_PERFORMANCE_BUILD } from '../lib/performance-mode';
+import { IS_DATA_DIRECTORY_ISOLATED } from '../lib/performance-mode';
 import { getImageCacheLimitGiB, initializeImageService, setImageCacheLimitGiB } from '../lib/image-service';
 
 const SettingsChangelogSection = lazy(() => import('../components/settings/SettingsChangelogSection'));
@@ -471,9 +471,7 @@ export default function Settings() {
 
     const handleBrowse = async () => {
         if (IS_DATA_DIRECTORY_ISOLATED) {
-            showToast(IS_PERFORMANCE_BUILD
-                ? 'Performance Lab data is permanently isolated'
-                : 'Development data is permanently isolated');
+            showToast('Development data is permanently isolated');
             return;
         }
         if (mcpBusyAction) return;
@@ -878,10 +876,6 @@ export default function Settings() {
     };
 
     const handleImport = async () => {
-        if (IS_PERFORMANCE_BUILD) {
-            showToast('Backup import is disabled in the Performance Lab');
-            return;
-        }
         try {
             const filePath = await open({
                 multiple: false,
@@ -1784,11 +1778,9 @@ export default function Settings() {
                                         disabled={IS_DATA_DIRECTORY_ISOLATED || mcpBusyAction === 'data-directory'}
                                     >
                                         <FolderOpen size={14} />
-                                        {IS_PERFORMANCE_BUILD
-                                            ? 'Locked to Performance Lab'
-                                            : IS_DATA_DIRECTORY_ISOLATED
-                                                ? 'Locked to Development Data'
-                                                : 'Browse...'}
+                                        {IS_DATA_DIRECTORY_ISOLATED
+                                            ? 'Locked to Development Data'
+                                            : 'Browse...'}
                                     </button>
                                     {currentPath && (
                                         <button
@@ -1940,14 +1932,12 @@ export default function Settings() {
                                 <div>
                                     <div className="settings-row-label">Import Data</div>
                                     <div className="settings-row-description">
-                                        {IS_PERFORMANCE_BUILD
-                                            ? 'Disabled in the Performance Lab so a real Media Logger backup can never be opened here.'
-                                            : 'Restore data from a JSON or ZIP backup file. Existing entries are skipped only when all exported fields match.'}
+                                        Restore data from a JSON or ZIP backup file. Existing entries are skipped only when all exported fields match.
                                     </div>
                                 </div>
                                 <button
                                     onClick={handleImport}
-                                    disabled={IS_PERFORMANCE_BUILD || isImporting}
+                                    disabled={isImporting}
                                     className="settings-btn settings-btn-secondary"
                                     style={{ alignSelf: 'flex-start' }}
                                 >
@@ -1989,7 +1979,7 @@ export default function Settings() {
                                     <div className="settings-row-label">Derivative Image Cache Limit</div>
                                     <div className="settings-row-description">
                                         Maximum disk space for derivative covers. Originals are never counted or evicted.
-                                        Cache usage, rebuild, and clear operations live on the Performance page.
+                                        Cache usage, rebuild, and clear operations live on the Debug page in development builds.
                                     </div>
                                 </div>
                                 <div style={{ display: 'flex', gap: 8 }}>

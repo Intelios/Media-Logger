@@ -159,30 +159,28 @@ body,
   overscroll-behavior-y: none;
 }
 
-.development-build-badge {
-  position: fixed;
-  bottom: 10px;
-  right: 12px;
-  z-index: 10000;
-  pointer-events: none;
-  padding: 5px 12px;
-  border: 1px solid rgba(254, 202, 202, 0.55);
-  border-radius: 999px;
-  background: rgba(127, 29, 29, 0.92);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  line-height: 1.2;
-  text-transform: uppercase;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+/* Error toasts share the bottom-right debug pill's corner, so lift them clear of it. */
+body:has(.development-build-badge-anchor) .app-error-toast {
+  bottom: 48px;
 }
 
-/* Error toasts share the badge's corner, so lift them clear of it. */
-body:has(.development-build-badge) .app-error-toast {
-  bottom: 46px;
+/* Dev-only visual layout outlines toggled from the Debug HUD / Workbench */
+html[data-debug-outlines="true"] main {
+  outline: 2px dashed rgba(34, 211, 238, 0.55) !important;
+  outline-offset: -2px;
+}
+
+html[data-debug-outlines="true"] [data-virtualized="true"],
+html[data-debug-outlines="true"] [data-virtualized="false"] {
+  outline: 1px solid rgba(16, 185, 129, 0.55) !important;
+}
+
+html[data-debug-outlines="true"] button,
+html[data-debug-outlines="true"] a[href],
+html[data-debug-outlines="true"] input,
+html[data-debug-outlines="true"] select,
+html[data-debug-outlines="true"] textarea {
+  outline: 1px dotted rgba(251, 191, 36, 0.5) !important;
 }
 
 /* Custom Scrollbar - uses theme variables */

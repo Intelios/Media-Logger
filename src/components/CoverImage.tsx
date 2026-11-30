@@ -18,6 +18,7 @@ import {
 } from '../lib/image-service';
 import { cn } from '../lib/utils_ui';
 import { recordPerformanceSample } from '../lib/performance-diagnostics';
+import { useDebugVisualFlags } from '../lib/debug-store';
 
 export type CoverPriority = 'high' | 'auto' | 'low';
 
@@ -59,10 +60,16 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
   forwardedRef,
 ) {
   const service = useImageServiceStatus();
+  const debugVisualFlags = useDebugVisualFlags();
   const imageRef = useRef<HTMLImageElement | null>(null);
   const [decoded, setDecoded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [showDelayedSkeleton, setShowDelayedSkeleton] = useState(false);
+  const debugMetaRef = useRef<{
+    width: number;
+    height: number;
+    paintMs: number;
+  } | null>(null);
   const remote = Boolean(path && /^https?:\/\//iu.test(path));
   const loadStartedAtRef = useRef(performance.now());
   const reportedSourceRef = useRef('');
@@ -81,7 +88,9 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
     () => createMediaSources(path, variant),
     [path, service?.protocolBase, service?.generation, variant],
   );
-  const selectedSrc = failed || !path ? fallbackSrc : sources.src;
+  const forceFallback =
+    import.meta.env.MODE !== 'production' && debugVisualFlags.forceCoverFallback;
+  const selectedSrc = forceFallback || failed || !path ? fallbackSrc : sources.src;
 
   // This resets on the *requested* source, never on `selectedSrc`. Keying it to
   // `selectedSrc` fed the fallback swap back into the reset: an errored cover
@@ -126,6 +135,13 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
           width: image.naturalWidth,
           height: image.naturalHeight,
         });
+        if (import.meta.env.MODE !== 'production') {
+          debugMetaRef.current = {
+            width: image.naturalWidth,
+            height: image.naturalHeight,
+            paintMs: Math.round((decodedAt - loadStartedAtRef.current) * 10) / 10,
+          };
+        }
         requestAnimationFrame(() => {
           recordPerformanceSample('image', `visible-paint:${variant}`, performance.now() - loadStartedAtRef.current, {
             remote,
@@ -192,7 +208,7 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
           {...imageProps}
           ref={attachImage}
           src={selectedSrc}
-          srcSet={!failed ? sources.srcSet : undefined}
+          srcSet={!forceFallback && !failed ? sources.srcSet : undefined}
           sizes={sizes ?? sources.sizes}
           alt={alt}
           loading={priority === 'high' ? 'eager' : 'lazy'}
@@ -207,6 +223,19 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
           )}
           style={imageStyle}
         />
+      )}
+      {import.meta.env.MODE !== 'production' && debugVisualFlags.coverOverlays && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1 top-1 z-[3] max-w-[calc(100%-8px)] truncate rounded bg-black/85 px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-tight text-cyan-200 ring-1 ring-cyan-400/40"
+        >
+          {variant}
+          {' · '}
+          {forceFallback || failed || !path ? 'fb' : remote ? 'http' : 'media://'}
+          {debugMetaRef.current
+            ? ` · ${debugMetaRef.current.width}×${debugMetaRef.current.height} · ${debugMetaRef.current.paintMs}ms`
+            : ''}
+        </span>
       )}
     </span>
   );

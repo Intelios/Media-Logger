@@ -20,6 +20,15 @@ export interface PerformanceSample {
   detail?: Record<string, number | string | boolean | null>;
 }
 
+export interface RouteNavigationRecord {
+  id: number;
+  pathname: string;
+  routeKey: string;
+  durationMs: number | null;
+  timestamp: number;
+  source: 'intent' | 'programmatic';
+}
+
 export interface PerformanceSummary {
   count: number;
   averageMs: number;
@@ -40,44 +49,35 @@ export interface PerformanceCapabilities {
 }
 
 export interface PerformanceDiagnosticsSnapshot {
+  /** True while the rAF frame monitor is actively sampling frames. */
   capturing: boolean;
+  /** True when the user pinned continuous frame capture on outside `/debug`. */
+  pinnedFrameCapture: boolean;
+  /** Latest rolling ~500 ms FPS estimate when the frame monitor is active. */
+  currentFps: number | null;
+  /** Latest observed frame interval in milliseconds. */
+  latestFrameIntervalMs: number | null;
   startedAt: string | null;
   sampleCount: number;
-  /**
-   * Samples evicted per category once its retention cap filled. Any non-zero
-   * entry means that category's summary covers a recent window rather than the
-   * whole session, while the frame counters always cover the whole session.
-   */
   droppedSamples: Record<string, number>;
-  /** `null` when the Long Tasks API is unavailable — never 0, which reads as a pass. */
   longTaskCount: number | null;
-  /** rAF-derived stalls over 50 ms. Available in every engine. */
   longFrameCount: number;
   frameCount: number;
-  /** Rolling per-frame interval series (~10 Hz while capturing), for live charts. */
   frameIntervalSeries: { t: number; intervalMs: number }[];
-  /** Rolling JS-heap series (~10 Hz while capturing), when `performance.memory` exists. */
   memorySeries: { t: number; bytes: number }[];
-  /** 1 ms buckets of every recorded frame interval, 0–255 ms; index is the interval. */
   frameHistogramBuckets: number[];
-  /** Against the fixed 16.7 ms release gate. Comparable across machines. */
   framesWithinBudgetPercent: number | null;
-  /**
-   * Against the measured present interval, which catches a 120 Hz panel that a
-   * fixed 16.7 ms budget would flatter. Adaptive-refresh displays (ProMotion)
-   * step down to 60 Hz on static content, so idle stretches depress this number
-   * without anything having janked — read it next to `frameIntervalP95Ms`.
-   */
   framesWithinDisplayIntervalPercent: number | null;
-  /** Interpretation-free frame pacing: the 95th-percentile rAF interval. */
   frameIntervalP95Ms: number | null;
   displayIntervalMs: number | null;
   displayHz: number | null;
-  /** rAF gaps discarded as compositor parking (occlusion, blur) rather than jank. */
   ignoredFrameGapCount: number;
   memoryBytes: number | null;
   capabilities: PerformanceCapabilities;
   summaries: Record<string, PerformanceSummary>;
+  samples: PerformanceSample[];
+  routeHistory: RouteNavigationRecord[];
+  includeDebugRouteCommits: boolean;
 }
 
 type Listener = () => void;
@@ -90,49 +90,52 @@ interface EventTimingObserverInit extends PerformanceObserverInit {
   durationThreshold?: number;
 }
 
-/**
- * Retention is per category so a high-volume stream cannot evict a sparse one.
- * A single shared cap let image samples silently push out launch, route, and
- * query measurements, which then read as "never happened" in a report.
- */
+const IS_NON_PRODUCTION = import.meta.env.MODE !== 'production';
+
 const CATEGORY_SAMPLE_LIMITS: Record<PerformanceCategory, number> = {
   launch: 50,
-  route: 400,
-  query: 800,
-  mutation: 400,
-  search: 400,
-  stats: 400,
-  image: 2_000,
-  react: 1_500,
-  'long-task': 500,
-  interaction: 500,
+  route: 300,
+  query: 600,
+  mutation: 300,
+  search: 300,
+  stats: 300,
+  image: 1_200,
+  react: 1_000,
+  'long-task': 400,
+  interaction: 400,
 };
 
-/** The release gate in the 4.0 plan is expressed as a fixed 16.7 ms budget. */
+const ROUTE_HISTORY_LIMIT = 150;
 const FIXED_FRAME_BUDGET_MS = 16.7;
-/** 1 ms buckets match the engine timer resolution, so p95 loses nothing. */
 const FRAME_HISTOGRAM_BUCKETS = 256;
 const FRAME_CALIBRATION_SAMPLES = 120;
 const MINIMUM_FRAME_CALIBRATION_SAMPLES = 20;
 const MINIMUM_DISPLAY_INTERVAL_MS = 6;
 const MAXIMUM_DISPLAY_INTERVAL_MS = 34;
-/** Above this an interval is compositor parking, not a frame the user waited on. */
 const PARKED_COMPOSITOR_MS = 1_000;
 const LONG_FRAME_MS = 50;
 const INTERACTION_THRESHOLD_MS = 40;
-/** Rolling series length for live charts. 300 points at ~10 Hz is a 30 s window. */
 const SERIES_MAX_POINTS = 300;
-/** Push one series point per N recorded frames — ~10 Hz at a 60 Hz display. */
 const SERIES_FRAME_STRIDE = 6;
+const FPS_WINDOW_MS = 500;
 
 const listeners = new Set<Listener>();
 const buckets = new Map<PerformanceCategory, PerformanceSample[]>();
 const droppedByCategory = new Map<PerformanceCategory, number>();
+const routeHistory: RouteNavigationRecord[] = [];
+const frameConsumerTokens = new Set<string>();
+
 let sequence = 0;
-let capturing = false;
-let startedAt: string | null = null;
+let routeSequence = 0;
+let pinnedFrameCapture = false;
+let includeDebugRouteCommits = false;
+let startedAt: string | null = IS_NON_PRODUCTION ? new Date().toISOString() : null;
 let frameRequest: number | null = null;
 let previousFrameAt = 0;
+let fpsWindowStartAt = 0;
+let fpsWindowFrames = 0;
+let currentFps: number | null = null;
+let latestFrameIntervalMs: number | null = null;
 let frameCount = 0;
 let onBudgetFrameCount = 0;
 let onDisplayIntervalFrameCount = 0;
@@ -147,26 +150,22 @@ let displayIntervalMs: number | null = null;
 let longTaskObserver: PerformanceObserver | null = null;
 let interactionObserver: PerformanceObserver | null = null;
 let paintObserver: PerformanceObserver | null = null;
+let visibilitySyncInstalled = false;
 let snapshotVersion = 0;
 let cachedSnapshotVersion = -1;
 let cachedSnapshot: PerformanceDiagnosticsSnapshot | null = null;
+let notifyQueued = false;
 
-/**
- * Frame counters advance without any sample being recorded, so the snapshot
- * cache needs its own invalidation hook. Without it a capture that is only
- * accumulating frames keeps serving a stale snapshot to the panel and the report.
- */
 function invalidateSnapshot(): void {
   snapshotVersion += 1;
 }
 
 function emit(): void {
   invalidateSnapshot();
-  // Defer notifications so a sample recorded during a React commit (Profiler
-  // onRender) can never synchronously re-enter React through a store listener.
-  // The diagnostics panel polls its snapshot instead of subscribing, so this
-  // is defense-in-depth against the Profiler -> panel -> commit loop.
+  if (notifyQueued || listeners.size === 0) return;
+  notifyQueued = true;
   queueMicrotask(() => {
+    notifyQueued = false;
     for (const listener of listeners) listener();
   });
 }
@@ -194,8 +193,6 @@ function summarize(values: number[]): PerformanceSummary {
 }
 
 function safeName(value: string): string {
-  // Diagnostics labels are developer-defined operation names. Keep them short
-  // and strip path-like fragments so reports cannot accidentally carry data.
   return value.replace(/[\\/]/gu, ':').replace(/\s+/gu, ' ').slice(0, 80);
 }
 
@@ -211,13 +208,68 @@ function allSamples(): PerformanceSample[] {
   return merged;
 }
 
+function isFrameMonitorWanted(): boolean {
+  return IS_NON_PRODUCTION && (pinnedFrameCapture || frameConsumerTokens.size > 0);
+}
+
+function isWindowPausedOrHidden(): boolean {
+  if (typeof document === 'undefined') return true;
+  if (document.hidden) return true;
+  return document.documentElement.classList.contains('animations-paused');
+}
+
+function syncFrameLoop(): void {
+  const shouldRun = isFrameMonitorWanted() && !isWindowPausedOrHidden();
+  if (shouldRun && frameRequest == null && typeof requestAnimationFrame === 'function') {
+    previousFrameAt = 0;
+    fpsWindowStartAt = 0;
+    fpsWindowFrames = 0;
+    startedAt ??= new Date().toISOString();
+    frameRequest = requestAnimationFrame(frameTick);
+    invalidateSnapshot();
+  } else if (!shouldRun && frameRequest != null) {
+    cancelAnimationFrame(frameRequest);
+    frameRequest = null;
+    previousFrameAt = 0;
+    fpsWindowStartAt = 0;
+    fpsWindowFrames = 0;
+    currentFps = null;
+    invalidateSnapshot();
+  }
+}
+
+function installVisibilitySync(): void {
+  if (visibilitySyncInstalled || typeof window === 'undefined') return;
+  visibilitySyncInstalled = true;
+  const handleStateChange = () => syncFrameLoop();
+  document.addEventListener('visibilitychange', handleStateChange);
+  window.addEventListener('focus', handleStateChange);
+  window.addEventListener('blur', handleStateChange);
+}
+
+export function acquireFrameMonitor(consumerId: string): () => void {
+  if (!IS_NON_PRODUCTION) return () => {};
+  installVisibilitySync();
+  frameConsumerTokens.add(consumerId);
+  syncFrameLoop();
+  return () => {
+    frameConsumerTokens.delete(consumerId);
+    syncFrameLoop();
+  };
+}
+
+export function setIncludeDebugRouteCommits(include: boolean): void {
+  includeDebugRouteCommits = include;
+  emit();
+}
+
 export function recordPerformanceSample(
   category: PerformanceCategory,
   name: string,
   durationMs: number,
   detail?: PerformanceSample['detail'],
 ): void {
-  if (!capturing && category !== 'launch') return;
+  if (!IS_NON_PRODUCTION && category !== 'launch') return;
   if (!Number.isFinite(durationMs) || durationMs < 0) return;
 
   const bucket = buckets.get(category) ?? [];
@@ -246,10 +298,15 @@ export function beginPerformanceSpan(
   name: string,
   detail?: PerformanceSample['detail'],
 ): (additionalDetail?: PerformanceSample['detail']) => number {
+  if (!IS_NON_PRODUCTION && category !== 'launch') {
+    return () => 0;
+  }
   const start = performance.now();
   return (additionalDetail) => {
     const duration = performance.now() - start;
-    recordPerformanceSample(category, name, duration, { ...detail, ...additionalDetail });
+    const merged =
+      detail || additionalDetail ? { ...detail, ...additionalDetail } : undefined;
+    recordPerformanceSample(category, name, duration, merged);
     return duration;
   };
 }
@@ -258,26 +315,50 @@ export function recordReactCommit(
   id: string,
   phase: 'mount' | 'update' | 'nested-update',
   actualDuration: number,
+  baseDuration?: number,
 ): void {
-  recordPerformanceSample('react', `${id}:${phase}`, actualDuration);
+  if (!IS_NON_PRODUCTION) return;
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  if (!includeDebugRouteCommits && pathname.startsWith('/debug')) {
+    return;
+  }
+  recordPerformanceSample('react', `${id}:${phase}`, actualDuration, {
+    route: pathname.replace(/\d+/gu, ':id'),
+    baseDurationMs: typeof baseDuration === 'number' ? round(baseDuration) : null,
+  });
 }
 
-export function recordRouteCommit(routeKey: string, startedAt?: number): void {
-  // A commit with no navigation start — initial mount, or a programmatic
-  // navigate() that never passed through the sidebar intent handler — has no
-  // measurable click-to-content duration. Recording 0 would silently pull down
-  // every percentile for that route.
-  if (startedAt == null) return;
-  const duration = Math.max(0, performance.now() - startedAt);
-  recordPerformanceSample('route', routeKey.replace(/\d+/gu, ':id'), duration);
+export function recordRouteCommit(
+  pathname: string,
+  startedAtMs?: number,
+): void {
+  if (!IS_NON_PRODUCTION) return;
+  const routeKey = pathname.replace(/\d+/gu, ':id');
+  const duration =
+    startedAtMs != null ? round(Math.max(0, performance.now() - startedAtMs)) : null;
+
+  routeSequence += 1;
+  routeHistory.push({
+    id: routeSequence,
+    pathname,
+    routeKey,
+    durationMs: duration,
+    timestamp: Date.now(),
+    source: startedAtMs != null ? 'intent' : 'programmatic',
+  });
+  if (routeHistory.length > ROUTE_HISTORY_LIMIT) {
+    routeHistory.splice(0, routeHistory.length - ROUTE_HISTORY_LIMIT);
+  }
+
+  if (duration != null) {
+    recordPerformanceSample('route', routeKey, duration, {
+      pathname: routeKey,
+    });
+  } else {
+    emit();
+  }
 }
 
-/**
- * Derive the display's present interval from observed rAF deltas. Jank only ever
- * lengthens an interval, so a low percentile recovers the native cadence — and a
- * 120 Hz panel gets an 8.3 ms budget instead of being flattered by a hardcoded
- * 16.7 ms one.
- */
 function calibrateDisplayInterval(): void {
   if (displayIntervalMs != null || frameIntervals.length === 0) return;
   const sorted = [...frameIntervals].sort((left, right) => left - right);
@@ -286,8 +367,6 @@ function calibrateDisplayInterval(): void {
     MAXIMUM_DISPLAY_INTERVAL_MS,
     Math.max(MINIMUM_DISPLAY_INTERVAL_MS, estimate || FIXED_FRAME_BUDGET_MS),
   );
-  // Frames observed while calibrating still count; judge them retroactively so
-  // this counter describes the same set of frames as frameCount.
   for (const interval of frameIntervals) {
     if (interval <= displayIntervalMs + 1) onDisplayIntervalFrameCount += 1;
   }
@@ -308,14 +387,22 @@ function frameIntervalPercentile(portion: number): number | null {
 }
 
 function frameTick(now: number): void {
-  if (!capturing) return;
+  if (!isFrameMonitorWanted() || isWindowPausedOrHidden()) {
+    frameRequest = null;
+    previousFrameAt = 0;
+    currentFps = null;
+    invalidateSnapshot();
+    return;
+  }
+
   if (previousFrameAt > 0) {
     const elapsed = now - previousFrameAt;
     if (elapsed > PARKED_COMPOSITOR_MS) {
-      // rAF stops while the window is occluded or blurred (see useAnimationPause).
-      // Counting the resume delta would report a multi-second stall nobody saw.
       ignoredFrameGapCount += 1;
+      fpsWindowStartAt = now;
+      fpsWindowFrames = 0;
     } else {
+      latestFrameIntervalMs = round(elapsed);
       frameCount += 1;
       frameHistogram[Math.min(FRAME_HISTOGRAM_BUCKETS - 1, Math.round(elapsed))] += 1;
       if (elapsed >= LONG_FRAME_MS) longFrameCount += 1;
@@ -326,6 +413,18 @@ function frameTick(now: number): void {
       } else if (elapsed <= displayIntervalMs + 1) {
         onDisplayIntervalFrameCount += 1;
       }
+
+      if (fpsWindowStartAt === 0) {
+        fpsWindowStartAt = previousFrameAt;
+      }
+      fpsWindowFrames += 1;
+      const fpsElapsed = now - fpsWindowStartAt;
+      if (fpsElapsed >= FPS_WINDOW_MS) {
+        currentFps = Math.round((fpsWindowFrames * 1_000) / fpsElapsed);
+        fpsWindowStartAt = now;
+        fpsWindowFrames = 0;
+      }
+
       framesSinceSeriesSample += 1;
       if (framesSinceSeriesSample >= SERIES_FRAME_STRIDE) {
         framesSinceSeriesSample = 0;
@@ -344,8 +443,6 @@ function frameTick(now: number): void {
     }
   }
   previousFrameAt = now;
-  // Listeners are not notified per frame — the panel polls — but the cached
-  // snapshot must stop being served as soon as the counters move.
   invalidateSnapshot();
   frameRequest = requestAnimationFrame(frameTick);
 }
@@ -360,11 +457,6 @@ function installLongTaskObserver(): void {
   longTaskObserver.observe({ entryTypes: ['longtask'] });
 }
 
-/**
- * Event Timing stands in for Long Tasks where the latter is unavailable. It
- * measures the interaction the user actually waited on, which is what the 50 ms
- * budget is about.
- */
 function installInteractionObserver(): void {
   if (interactionObserver || !supportsEntryType('event')) return;
   interactionObserver = new PerformanceObserver((list) => {
@@ -380,10 +472,6 @@ function installInteractionObserver(): void {
   interactionObserver.observe(init);
 }
 
-/**
- * Installed at module load rather than on capture start: first paint happens
- * once, long before anyone opens the diagnostics panel. `buffered` replays it.
- */
 function installPaintObserver(): void {
   if (paintObserver || !supportsEntryType('paint')) return;
   paintObserver = new PerformanceObserver((list) => {
@@ -394,16 +482,12 @@ function installPaintObserver(): void {
   paintObserver.observe({ type: 'paint', buffered: true });
 }
 
-/**
- * Launch samples are recorded once per process, before any capture session
- * exists, and can never be reproduced without relaunching. Everything else is
- * reproducible by repeating the interaction, so only launch survives a reset.
- */
 function resetSamples(): void {
   const launch = buckets.get('launch');
   const launchDropped = droppedByCategory.get('launch');
   buckets.clear();
   droppedByCategory.clear();
+  routeHistory.length = 0;
   if (launch && launch.length > 0) buckets.set('launch', launch);
   if (launchDropped) droppedByCategory.set('launch', launchDropped);
 }
@@ -415,6 +499,10 @@ function resetFrameState(): void {
   longFrameCount = 0;
   ignoredFrameGapCount = 0;
   previousFrameAt = 0;
+  fpsWindowStartAt = 0;
+  fpsWindowFrames = 0;
+  currentFps = null;
+  latestFrameIntervalMs = null;
   frameIntervals = [];
   frameHistogram = new Uint32Array(FRAME_HISTOGRAM_BUCKETS);
   frameIntervalSeries = [];
@@ -424,39 +512,32 @@ function resetFrameState(): void {
 }
 
 export function startPerformanceCapture(): void {
-  resetSamples();
-  resetFrameState();
-  capturing = true;
-  startedAt = new Date().toISOString();
+  if (!IS_NON_PRODUCTION) return;
+  installVisibilitySync();
+  pinnedFrameCapture = true;
+  startedAt ??= new Date().toISOString();
   installLongTaskObserver();
   installInteractionObserver();
-  if (frameRequest == null) frameRequest = requestAnimationFrame(frameTick);
+  syncFrameLoop();
   emit();
 }
 
 export function stopPerformanceCapture(): void {
-  capturing = false;
-  if (frameRequest != null) cancelAnimationFrame(frameRequest);
-  frameRequest = null;
-  previousFrameAt = 0;
-  longTaskObserver?.disconnect();
-  longTaskObserver = null;
-  interactionObserver?.disconnect();
-  interactionObserver = null;
+  pinnedFrameCapture = false;
+  syncFrameLoop();
   emit();
 }
 
 export function clearPerformanceCapture(): void {
   resetSamples();
   resetFrameState();
-  startedAt = capturing ? new Date().toISOString() : null;
+  startedAt = new Date().toISOString();
   emit();
 }
 
 export function getPerformanceDiagnosticsSnapshot(): PerformanceDiagnosticsSnapshot {
   if (cachedSnapshot && cachedSnapshotVersion === snapshotVersion) return cachedSnapshot;
 
-  // A session shorter than the calibration window still deserves a budget.
   if (displayIntervalMs == null && frameIntervals.length >= MINIMUM_FRAME_CALIBRATION_SAMPLES) {
     calibrateDisplayInterval();
   }
@@ -484,9 +565,13 @@ export function getPerformanceDiagnosticsSnapshot(): PerformanceDiagnosticsSnaps
   const longTasksSupported = supportsEntryType('longtask');
   const longTaskCount = longTasksSupported ? (buckets.get('long-task')?.length ?? 0) : null;
   const memory = (performance as MemoryPerformance).memory?.usedJSHeapSize;
+  const samples = allSamples();
 
   cachedSnapshot = {
-    capturing,
+    capturing: frameRequest != null,
+    pinnedFrameCapture,
+    currentFps,
+    latestFrameIntervalMs,
     startedAt,
     sampleCount,
     droppedSamples,
@@ -514,6 +599,9 @@ export function getPerformanceDiagnosticsSnapshot(): PerformanceDiagnosticsSnaps
       jsHeap: typeof memory === 'number',
     },
     summaries,
+    samples,
+    routeHistory: [...routeHistory],
+    includeDebugRouteCommits,
   };
   cachedSnapshotVersion = snapshotVersion;
   return cachedSnapshot;
@@ -526,7 +614,7 @@ export function subscribePerformanceDiagnostics(listener: Listener): () => void 
 
 export function buildSanitizedPerformanceReport(extra: Record<string, unknown> = {}): string {
   const snapshot = getPerformanceDiagnosticsSnapshot();
-  const recentSamples = allSamples()
+  const recentSamples = snapshot.samples
     .slice(-250)
     .map(({ category, name, durationMs, timestamp, detail }) => ({
       category,
@@ -535,24 +623,34 @@ export function buildSanitizedPerformanceReport(extra: Record<string, unknown> =
       timestamp,
       detail,
     }));
-  return JSON.stringify({
-    schemaVersion: 2,
-    generatedAt: new Date().toISOString(),
-    mode: import.meta.env.MODE,
-    // Timing resolution is engine-clamped (~1 ms in WebKit), so sub-millisecond
-    // percentiles read as 0 and mean "below the measurement floor".
-    timerResolutionNote: 'durations are clamped to the engine timer resolution',
-    diagnostics: snapshot,
-    recentSamples,
-    ...extra,
-  }, null, 2);
+  return JSON.stringify(
+    {
+      schemaVersion: 3,
+      generatedAt: new Date().toISOString(),
+      mode: import.meta.env.MODE,
+      timerResolutionNote: 'durations are clamped to the engine timer resolution',
+      diagnostics: {
+        ...snapshot,
+        samples: undefined,
+      },
+      recentSamples,
+      ...extra,
+    },
+    null,
+    2,
+  );
 }
 
-// Capture the earliest useful frontend launch samples even when a diagnostics
-// session has not been started yet. These contain timing only.
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && IS_NON_PRODUCTION) {
   installPaintObserver();
-  window.addEventListener('load', () => {
-    recordPerformanceSample('launch', 'window-load', performance.now());
-  }, { once: true });
+  installLongTaskObserver();
+  installInteractionObserver();
+  installVisibilitySync();
+  window.addEventListener(
+    'load',
+    () => {
+      recordPerformanceSample('launch', 'window-load', performance.now());
+    },
+    { once: true },
+  );
 }

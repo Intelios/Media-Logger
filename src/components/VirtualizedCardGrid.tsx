@@ -18,6 +18,8 @@ import {
 import { measureElement as measureVirtualElement, useVirtualizer } from "@tanstack/react-virtual";
 import { useOptionalMainScrollContainer } from "../lib/scroll-container";
 import { CardLightContext, incomingLight } from "../lib/card-light";
+import { useAnimationsPaused } from "../lib/useAnimationPause";
+import { useDebugVisualFlags } from "../lib/debug-store";
 import { cn } from "../lib/utils_ui";
 
 export const DEFAULT_GRID_VIRTUALIZATION_THRESHOLD = 80;
@@ -149,6 +151,47 @@ function keyToken(key: Key): string {
   return `${typeof key}:${String(key)}`;
 }
 
+function GridDebugOverlayBadge({
+  shouldVirtualize,
+  mountedRowCount,
+  totalRowCount,
+  mountedCardCount,
+  totalCardCount,
+  columnCount,
+  measuredRowHeight,
+  scrollMargin,
+}: {
+  shouldVirtualize: boolean;
+  mountedRowCount: number;
+  totalRowCount: number;
+  mountedCardCount: number;
+  totalCardCount: number;
+  columnCount: number;
+  measuredRowHeight: number | null;
+  scrollMargin: number;
+}) {
+  const animationsPaused = useAnimationsPaused();
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute right-2 top-2 z-[35]"
+    >
+      <span className="inline-block rounded-lg border border-emerald-400/40 bg-black/85 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-200 shadow-lg">
+        {shouldVirtualize ? "virt:ON" : "virt:OFF"}
+        {" · "}
+        rows {mountedRowCount}/{totalRowCount}
+        {" · "}
+        cards {mountedCardCount}/{totalCardCount}
+        {" · "}
+        {columnCount}col
+        {measuredRowHeight ? ` · h=${Math.round(measuredRowHeight)}px` : ""}
+        {shouldVirtualize ? ` · m=${Math.round(scrollMargin)}px` : ""}
+        {animationsPaused ? " · anim:PAUSED" : ""}
+      </span>
+    </div>
+  );
+}
+
 function VirtualizedCardGridInner<T>(
   {
     items,
@@ -176,6 +219,7 @@ function VirtualizedCardGridInner<T>(
   forwardedRef: Ref<VirtualizedCardGridHandle>,
 ) {
   const mainScrollContainer = useOptionalMainScrollContainer();
+  const debugVisualFlags = useDebugVisualFlags();
   const columnCount = useResponsiveColumnCount(columns);
   const normalizedGap = Number.isFinite(gap) ? Math.max(0, gap) : 24;
   const normalizedEstimatedRowHeight = Number.isFinite(estimatedRowHeight)
@@ -496,6 +540,30 @@ function VirtualizedCardGridInner<T>(
     gap: normalizedGap,
   };
 
+  const showGridDebugBadge =
+    import.meta.env.MODE !== "production" && debugVisualFlags.gridOverlays;
+  const mountedCardCount = showGridDebugBadge
+    ? shouldVirtualize
+      ? virtualRows.reduce((acc, vr) => {
+          const row = rows[vr.index];
+          return acc + (row ? row.endIndex - row.startIndex : 0);
+        }, 0)
+      : items.length
+    : 0;
+
+  const gridDebugBadge = showGridDebugBadge ? (
+    <GridDebugOverlayBadge
+      shouldVirtualize={shouldVirtualize}
+      mountedRowCount={shouldVirtualize ? virtualRows.length : rows.length}
+      totalRowCount={rows.length}
+      mountedCardCount={mountedCardCount}
+      totalCardCount={items.length}
+      columnCount={columnCount}
+      measuredRowHeight={measuredRowHeight.current}
+      scrollMargin={scrollMargin}
+    />
+  ) : null;
+
   if (!shouldVirtualize) {
     return (
       <div
@@ -503,9 +571,10 @@ function VirtualizedCardGridInner<T>(
         role="list"
         aria-label={ariaLabel}
         data-virtualized="false"
-        className={className}
+        className={cn("relative", className)}
         style={gridStyle}
       >
+        {gridDebugBadge}
         {items.map((item, index) => renderGridItem(item, index, true))}
       </div>
     );
@@ -520,6 +589,7 @@ function VirtualizedCardGridInner<T>(
       className={cn("relative w-full", className)}
       style={style}
     >
+      {gridDebugBadge}
       <div
         className="relative w-full"
         style={{ height: rowVirtualizer.getTotalSize() }}
