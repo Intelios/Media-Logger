@@ -111,6 +111,13 @@ html.animations-scrolling :is(
   content-visibility: visible;
 }
 
+/* A virtualized grid already keeps only nearby rows in the DOM, and it places
+   rows by measuring them. A skipped card would report the 420px placeholder,
+   then resize once it rendered, shifting every row below it mid-scroll. */
+[data-virtualized="true"] .cv-auto {
+  content-visibility: visible;
+}
+
 /* Theme CSS Variables - defaults set here, overridden by ThemeContext */
 :root {
   /* Color theme */

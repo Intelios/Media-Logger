@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type Key,
   type ReactElement,
@@ -14,7 +15,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { measureElement as measureVirtualElement, useVirtualizer } from "@tanstack/react-virtual";
 import { useOptionalMainScrollContainer } from "../lib/scroll-container";
 import { CardLightContext, incomingLight } from "../lib/card-light";
 import { cn } from "../lib/utils_ui";
@@ -96,40 +97,52 @@ function positiveColumnCount(value: number | undefined, fallback: number): numbe
   return Math.max(1, Math.floor(value));
 }
 
-function resolveColumnCount(
-  viewportWidth: number,
-  columns: ResponsiveGridColumns,
-): number {
+// Tailwind's sm/md/lg/xl/2xl breakpoints as min-width media queries, so the grid
+// switches column count at exactly the widths the grid-cols-* classes do.
+const BREAKPOINT_QUERIES = [640, 768, 1024, 1280, 1536].map(
+  (width) => `(min-width: ${width}px)`,
+);
+let breakpointLists: MediaQueryList[] | null = null;
+
+function getBreakpointLists(): MediaQueryList[] {
+  if (!breakpointLists) {
+    breakpointLists = BREAKPOINT_QUERIES.map((query) => window.matchMedia(query));
+  }
+  return breakpointLists;
+}
+
+function subscribeToBreakpoints(onChange: () => void): () => void {
+  const lists = getBreakpointLists();
+  for (const list of lists) list.addEventListener("change", onChange);
+  return () => {
+    for (const list of lists) list.removeEventListener("change", onChange);
+  };
+}
+
+// How many breakpoints the viewport has reached: 0 below sm, 5 at 2xl and up.
+function getBreakpointTier(): number {
+  let tier = 0;
+  for (const list of getBreakpointLists()) if (list.matches) tier += 1;
+  return tier;
+}
+
+function resolveColumnCount(tier: number, columns: ResponsiveGridColumns): number {
+  const steps = [columns.sm, columns.md, columns.lg, columns.xl, columns["2xl"]];
   let count = positiveColumnCount(columns.base, 1);
-  if (viewportWidth >= 640) count = positiveColumnCount(columns.sm, count);
-  if (viewportWidth >= 768) count = positiveColumnCount(columns.md, count);
-  if (viewportWidth >= 1024) count = positiveColumnCount(columns.lg, count);
-  if (viewportWidth >= 1280) count = positiveColumnCount(columns.xl, count);
-  if (viewportWidth >= 1536) count = positiveColumnCount(columns["2xl"], count);
+  for (let index = 0; index < tier; index += 1) {
+    count = positiveColumnCount(steps[index], count);
+  }
   return count;
-}
-
-function getViewportWidth(): number {
-  return typeof window === "undefined" ? 1280 : window.innerWidth;
-}
-
-function useViewportWidth(): number {
-  const [width, setWidth] = useState(getViewportWidth);
-
-  useEffect(() => {
-    const handleResize = () => setWidth(getViewportWidth());
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-
-  return width;
 }
 
 // The column count this grid would render at the current viewport width. Exported
 // so callers that decorate the grid (Collections' era bands) derive rows and
-// columns from the same breakpoints the grid itself uses.
+// columns from the same breakpoints the grid itself uses. Media-query listeners
+// fire only when a breakpoint is crossed, so dragging the window edge doesn't
+// re-render the caller on every pixel.
 export function useResponsiveColumnCount(columns: ResponsiveGridColumns): number {
-  return resolveColumnCount(useViewportWidth(), columns);
+  const tier = useSyncExternalStore(subscribeToBreakpoints, getBreakpointTier);
+  return resolveColumnCount(tier, columns);
 }
 
 function keyToken(key: Key): string {
@@ -180,6 +193,12 @@ function VirtualizedCardGridInner<T>(
   const normalItemRefs = useRef(new Map<number, HTMLDivElement>());
   const lastEndReachedSignature = useRef<string | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
+  // Cards are aspect-locked, so rows share a height that depends on the window
+  // width; the estimatedRowHeight prop only seeds the first rows. After that each
+  // unmeasured row is estimated at the last measured height, so it measures what
+  // was estimated and the virtualizer doesn't re-render, nudge scrollTop, or
+  // resize the list (waking the scroll-margin observer) as each row scrolls in.
+  const measuredRowHeight = useRef<number | null>(null);
 
   const getScrollElement = useCallback(
     () => scrollContainerRef?.current ?? mainScrollContainer?.scrollRef.current ?? null,
@@ -216,7 +235,13 @@ function VirtualizedCardGridInner<T>(
   const rowVirtualizer = useVirtualizer<HTMLElement, HTMLDivElement>({
     count: shouldVirtualize ? rows.length : 0,
     getScrollElement,
-    estimateSize: () => normalizedEstimatedRowHeight,
+    estimateSize: () => measuredRowHeight.current ?? normalizedEstimatedRowHeight,
+    measureElement: (element, entry, instance) => {
+      const height = measureVirtualElement(element, entry, instance);
+      // A hidden grid measures 0; estimating rows at 0 would render them all.
+      if (height > 0) measuredRowHeight.current = height;
+      return height;
+    },
     getItemKey: getRowKey,
     gap: normalizedGap,
     overscan: normalizedOverscan,
@@ -241,17 +266,15 @@ function VirtualizedCardGridInner<T>(
     };
 
     updateScrollMargin();
+    // Observing the list itself also covers item and column changes, and the
+    // scroll element resizes with the window, so neither needs its own trigger.
     const observer = new ResizeObserver(updateScrollMargin);
     observer.observe(root);
     observer.observe(scrollElement);
     if (root.parentElement) observer.observe(root.parentElement);
-    window.addEventListener("resize", updateScrollMargin);
 
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", updateScrollMargin);
-    };
-  }, [columnCount, getScrollElement, items.length, shouldVirtualize]);
+    return () => observer.disconnect();
+  }, [getScrollElement, shouldVirtualize]);
 
   useLayoutEffect(() => {
     if (shouldVirtualize) rowVirtualizer.measure();
