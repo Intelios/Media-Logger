@@ -75,6 +75,15 @@ export function BacklogShelf({
   const { setNodeRef, isOver } = useDroppable({ id: containerId, disabled: !dropTarget });
   const { ref: measureRef, perShelf } = useItemsPerShelf(itemWidth, itemGap);
 
+  // A collapsed shelf keeps its items mounted, so reopening it doesn't replay
+  // every entrance. Once the close transition has finished they are skipped
+  // outright (content-visibility: hidden) rather than styled and laid out at
+  // zero height on every page render. A shelf that mounts collapsed starts
+  // settled; reopening clears the flag in the same render, so the open
+  // transition runs over real content.
+  const [collapseSettled, setCollapseSettled] = useState(collapsed);
+  if (!collapsed && collapseSettled) setCollapseSettled(false);
+
   // Before the first measurement lands (same frame, via layout effect) keep
   // everything on one shelf rather than guessing one-per-shelf.
   const chunkSize = perShelf > 0 ? perShelf : items.length || 1;
@@ -108,7 +117,19 @@ export function BacklogShelf({
           // Collapsing wraps the whole run of shelves — planks and label rails
           // included. Leaving the rail behind reads as a rendering bug rather
           // than a feature: a minimised section should be minimised.
-          <div className={cn("backlog-shelf-collapse", collapsed && "backlog-shelf-collapse-closed")}>
+          <div
+            className={cn(
+              "backlog-shelf-collapse",
+              collapsed && "backlog-shelf-collapse-closed",
+              collapsed && collapseSettled && "backlog-shelf-collapse-settled",
+            )}
+            onTransitionEnd={(event) => {
+              // Spines bubble their own hover transitions through here.
+              if (collapsed && event.target === event.currentTarget && event.propertyName === "max-height") {
+                setCollapseSettled(true);
+              }
+            }}
+          >
             <SortableContext items={items.map((item) => item.id)} strategy={rectSortingStrategy}>
               {shelves.map((shelf, shelfIndex) => (
                 <div key={shelfIndex} className="backlog-shelf-unit">

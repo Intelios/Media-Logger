@@ -178,8 +178,10 @@ export function useCoverPalettes(
 
   // Keyed on the *contents* of the path list, not its identity: callers build
   // it from a fresh query result on every render and would otherwise re-fetch
-  // forever.
-  const requestKey = normalizePaths(imagePaths).join('\n');
+  // forever. Normalising is memoised on identity, though, so a caller that does
+  // pass a stable list (the Backlog, on every drag-over and menu toggle) skips
+  // the dedupe, regex and sort instead of redoing them per render.
+  const requestKey = useMemo(() => normalizePaths(imagePaths).join('\n'), [imagePaths]);
   const paths = useMemo(() => (requestKey ? requestKey.split('\n') : []), [requestKey]);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import { Play, MoreVertical } from "lucide-react";
 import { CoverImage } from "../CoverImage";
 import { useHoverTooltip } from "../HoverTooltip";
@@ -31,7 +31,9 @@ interface BacklogFaceoutProps {
 
 // The case you pulled off the shelf and left on the desk: turned face-out,
 // tilted, lit, and the one place on this page where cover art is shown big.
-export function BacklogFaceout({
+// Memoised for the same reason as BacklogSpine: page and shelf re-renders
+// during a drag shouldn't redo every case's tooltip and cover work.
+export const BacklogFaceout = memo(function BacklogFaceout({
   item,
   index,
   dimmed,
@@ -130,4 +132,4 @@ export function BacklogFaceout({
       </div>
     </div>
   );
-}
+});

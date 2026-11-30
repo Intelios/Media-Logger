@@ -2625,10 +2625,8 @@ body:has(.development-build-badge) .app-error-toast {
   animation: backlog-shelf-item-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Collapsing a shelf drops the items behind the plank but leaves the plank and
-   its label rail in place — so a collapsed Unreleased shelf still shows every
-   countdown. */
-/* Sized to clear any realistic run of wrapped shelves — the number only has to
+/* Collapsing a shelf folds away the whole run — items, planks and label rails.
+   Sized to clear any realistic run of wrapped shelves — the number only has to
    exceed the content for the transition to run. */
 .backlog-shelf-collapse {
   overflow: hidden;
@@ -2639,6 +2637,13 @@ body:has(.development-build-badge) .app-error-toast {
 .backlog-shelf-collapse-closed {
   max-height: 0;
   opacity: 0;
+}
+
+/* Added once the close transition has ended (BacklogShelf). The items stay
+   mounted but the browser skips their style, layout and paint, and they drop
+   out of the tab order instead of taking focus while invisible. */
+.backlog-shelf-collapse-settled {
+  content-visibility: hidden;
 }
 
 /* A shelf plank: a lit top edge, a dark body, and contact shadow above so the
@@ -2716,10 +2721,13 @@ body:has(.development-build-badge) .app-error-toast {
   box-shadow: 0 0 24px -6px color-mix(in srgb, var(--color-primary) 20%, transparent);
 }
 
+/* Opacity only. This used to add filter: saturate(0.5), which made the whole
+   receded shelf a filtered group: re-filtered on every frame of the fade, and
+   again whenever anything inside it repainted mid-drag. Opacity composites
+   for free, and the slightly lower value stands in for the lost desaturation. */
 .backlog-shelf-neutral {
-  opacity: 0.55;
-  filter: saturate(0.5);
-  transition: opacity 0.2s ease-out, filter 0.2s ease-out;
+  opacity: 0.45;
+  transition: opacity 0.2s ease-out;
 }
 
 /* One-shot settle for an item that just landed in a new section. It never
@@ -2829,16 +2837,19 @@ body:has(.development-build-badge) .app-error-toast {
 
 /* Blurred at rest, because 34px of unscaled artwork is an unreadable smear —
    what the eye wants from a rack is colour and texture. The resting scale is
-   what hides the blur's transparent edges. */
+   what hides the blur's transparent edges.
+
+   Only the way in is animated. Every frame of a blur-radius transition is a
+   fresh Gaussian pass, and when the way out eased too, sweeping the pointer
+   along a shelf left a dozen spines re-blurring at once. With the return
+   snapping (as the blend mode below already does), at most the one spine
+   under the pointer is ever animating its blur. */
 .backlog-spine-art img {
   transform: scale(1.35);
   filter: blur(7px) saturate(1.15) brightness(0.72);
   /* Re-declares CoverImage's own opacity transition: this selector outranks
      the utility class that would otherwise carry it. */
-  transition:
-    opacity 120ms ease,
-    transform 260ms ease-out,
-    filter 260ms ease-out;
+  transition: opacity 120ms ease;
 }
 
 /* Hovering lifts the spine clear of its neighbours, which is exactly when
@@ -2852,6 +2863,10 @@ body:has(.development-build-badge) .app-error-toast {
 .backlog-spine:focus-visible .backlog-spine-art img {
   transform: scale(1.06);
   filter: blur(0) saturate(1.05) brightness(0.85);
+  transition:
+    opacity 120ms ease,
+    transform 260ms ease-out,
+    filter 260ms ease-out;
 }
 
 /* The lit-object falloff the bare spine gets from ::before — which sits under
@@ -2888,6 +2903,12 @@ body:has(.development-build-badge) .app-error-toast {
 .backlog-spine-art-faceout img {
   transform: none;
   filter: saturate(1.02) brightness(0.88);
+  /* No blur here, so the return eases too: a 4% scale snapping back on a
+     face-out cover would read as a jump. */
+  transition:
+    opacity 120ms ease,
+    transform 260ms ease-out,
+    filter 260ms ease-out;
 }
 
 .group:hover .backlog-spine-art-faceout img,

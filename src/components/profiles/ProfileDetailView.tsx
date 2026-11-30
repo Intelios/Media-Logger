@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import {
@@ -37,6 +37,29 @@ import type { ProfileAwardYearGroup } from './useProfilesPageData';
 type ViewMode = 'collection' | 'timeline' | 'awards';
 
 const getMediaEntryKey = (entry: MediaEntry) => entry.id;
+
+// Timeline and Awards are single-column lists of MediaListCards, each carrying
+// a blurred, masked cover wash. They go through VirtualizedCardGrid like every
+// other card list, so a long profile mounts (and loads washes for) only the
+// rows near the viewport rather than its whole history.
+const SINGLE_COLUMN = { base: 1 } as const;
+/** `space-y-3`: the timeline rail's ±0.375rem stubs bridge exactly this gap. */
+const LIST_GAP = 12;
+/** `.media-list-card` is a fixed 100px tall. */
+const LIST_ROW_HEIGHT = 100;
+
+type ProfileAward = ProfileAwardYearGroup['awards'][number];
+
+// Awards are grouped by year; flattening the headings in as rows of their own
+// lets one virtualizer cover the whole tab.
+type AwardListRow =
+  | { kind: 'year'; year: number; first: boolean }
+  | { kind: 'award'; award: ProfileAward; index: number };
+
+const getAwardRowKey = (row: AwardListRow) =>
+  row.kind === 'year'
+    ? `year:${row.year}`
+    : `award:${row.award.year}:${row.award.entry.id}:${row.award.categoryName}:${row.index}`;
 
 interface ProfileDetailViewProps {
   profile: ProfileSummary;
@@ -101,6 +124,13 @@ export function ProfileDetailView({
   const activeCrop = isCropEditing ? draftCrop : (profile.crop ?? DEFAULT_CROP);
   const TypeIcon = profileConfig.icon;
   const ratingPct = (profile.average_score / 10) * 100;
+  const awardRows = useMemo<AwardListRow[]>(
+    () => awardsByYear.flatMap(({ year, awards }, groupIndex): AwardListRow[] => [
+      { kind: 'year', year, first: groupIndex === 0 },
+      ...awards.map((award, index): AwardListRow => ({ kind: 'award', award, index })),
+    ]),
+    [awardsByYear],
+  );
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -526,10 +556,16 @@ export function ProfileDetailView({
                 Your journey with <span className={`${profileConfig.color} font-medium`}>{profile.name}</span> — from first discovery to latest experience
               </p>
             </div>
-            <div className="relative max-w-2xl mx-auto space-y-3">
-              {timelineEntries.map((entry, index) => (
+            <VirtualizedCardGrid
+              items={timelineEntries}
+              getItemKey={getMediaEntryKey}
+              columns={SINGLE_COLUMN}
+              gap={LIST_GAP}
+              estimatedRowHeight={LIST_ROW_HEIGHT}
+              className="relative max-w-2xl mx-auto"
+              ariaLabel={`${profile.name} timeline`}
+              renderItem={(entry, index) => (
                 <TimelineCard
-                  key={entry.id}
                   entry={entry}
                   index={index}
                   isFirst={index === 0}
@@ -538,8 +574,8 @@ export function ProfileDetailView({
                   surfaceTint={profileConfig.surfaceTintClass}
                   railColor={profileConfig.railColor}
                 />
-              ))}
-            </div>
+              )}
+            />
             {timelineEntries.length > 0 && (
               <div className="mt-10 text-center">
                 <div className="inline-flex items-center gap-3 px-6 py-3 bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl">
@@ -569,34 +605,40 @@ export function ProfileDetailView({
                 </p>
               </div>
             ) : (
-              <div className="max-w-3xl mx-auto space-y-8">
+              <div className="max-w-3xl mx-auto">
                 <div className="text-center mb-8">
                   <p className="text-gray-400 text-sm">
                     <span className={`${profileConfig.color} font-medium`}>{profile.name}</span>'s award-winning entries
                   </p>
                 </div>
-                {awardsByYear.map(({ year, awards }) => (
-                  <div key={year}>
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className={`h-px flex-1 bg-gradient-to-r from-transparent ${profileConfig.dividerGradient}`} />
-                      <span className={`text-sm font-bold bg-gradient-to-r ${profileConfig.badgeGradient} bg-clip-text text-transparent`}>{year}</span>
-                      <div className={`h-px flex-1 bg-gradient-to-l from-transparent ${profileConfig.dividerGradient}`} />
-                    </div>
-                    <div className="space-y-3">
-                      {awards.map((item, index) => (
-                        <AwardCard
-                          key={`${item.entry.id}-${item.categoryName}-${index}`}
-                          entry={item.entry}
-                          categoryName={item.categoryName}
-                          creditedPerson={item.creditedPerson}
-                          profileConfig={profileConfig}
-                          index={index}
-                          onClick={onEntryClick}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                <VirtualizedCardGrid
+                  items={awardRows}
+                  getItemKey={getAwardRowKey}
+                  columns={SINGLE_COLUMN}
+                  gap={LIST_GAP}
+                  estimatedRowHeight={LIST_ROW_HEIGHT}
+                  ariaLabel={`${profile.name} awards`}
+                  renderItem={(row) =>
+                    row.kind === 'year' ? (
+                      // Padding tops the row gap up to the old spacing: 32px
+                      // between year groups, 16px under each heading.
+                      <div className={`flex items-center gap-3 pb-1 ${row.first ? '' : 'pt-5'}`}>
+                        <div className={`h-px flex-1 bg-gradient-to-r from-transparent ${profileConfig.dividerGradient}`} />
+                        <span className={`text-sm font-bold bg-gradient-to-r ${profileConfig.badgeGradient} bg-clip-text text-transparent`}>{row.year}</span>
+                        <div className={`h-px flex-1 bg-gradient-to-l from-transparent ${profileConfig.dividerGradient}`} />
+                      </div>
+                    ) : (
+                      <AwardCard
+                        entry={row.award.entry}
+                        categoryName={row.award.categoryName}
+                        creditedPerson={row.award.creditedPerson}
+                        profileConfig={profileConfig}
+                        index={row.index}
+                        onClick={onEntryClick}
+                      />
+                    )
+                  }
+                />
               </div>
             )}
           </div>

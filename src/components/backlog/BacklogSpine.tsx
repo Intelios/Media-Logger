@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import { formatDurationShort, getDaysSince } from "../../lib/dates";
 import { useHoverTooltip } from "../HoverTooltip";
 import { cn } from "../../lib/utils_ui";
@@ -43,7 +43,13 @@ interface BacklogSpineProps {
 // wherever the image service has been able to sample one, and falls back to the
 // media-type palette otherwise, so a shelf reads as a rack of distinct objects
 // rather than a bar chart of type colours.
-export function BacklogSpine({
+//
+// Memoised: the page re-renders on every drag-over, menu toggle and landed
+// drop, and dnd-kit re-renders each shelf whenever the hovered item changes.
+// Every prop the page passes is a primitive or a stable reference (items from
+// state, palettes from the shared cache, the menu setter), so only the spines
+// whose own props changed redo their tooltip and cover work.
+export const BacklogSpine = memo(function BacklogSpine({
   item,
   rank,
   index,
@@ -192,4 +198,4 @@ export function BacklogSpine({
       </button>
     </div>
   );
-}
+});
