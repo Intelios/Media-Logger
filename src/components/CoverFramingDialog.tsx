@@ -93,6 +93,10 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
   }, [recordNaturalSize]);
 
   const handleImageLoad = (event: SyntheticEvent<HTMLImageElement>) => recordNaturalSize(event.currentTarget);
+  const handleImageError = () => {
+    naturalRef.current = null;
+    setNatural(null);
+  };
 
   // Wheel and trackpad pinch zoom toward the pointer. Native and non-passive
   // so the page never scrolls underneath.
@@ -201,6 +205,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
         draggable={false}
         showSkeleton={framed}
         onLoad={framed ? handleImageLoad : undefined}
+        onError={framed ? handleImageError : undefined}
         containerClassName={framed ? "absolute inset-0" : "h-full w-full"}
         imageClassName={framed ? "h-full w-full object-cover" : "h-full w-full"}
         imageStyle={framed ? coverFramingStyle(draft) : undefined}

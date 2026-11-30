@@ -9,7 +9,7 @@ import {
   type CSSProperties,
   type ImgHTMLAttributes,
 } from 'react';
-import defaultCoverImage from '../assets/cover-fallback.svg';
+import { Image as ImageIcon } from 'lucide-react';
 import {
   createMediaSources,
   initializeImageService,
@@ -30,7 +30,6 @@ export interface CoverImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement
   variant?: CoverVariant;
   priority?: CoverPriority;
   sizes?: string;
-  fallbackSrc?: string;
   containerClassName?: string;
   containerStyle?: CSSProperties;
   imageClassName?: string;
@@ -45,7 +44,6 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
     variant = 'card',
     priority = 'auto',
     sizes,
-    fallbackSrc = defaultCoverImage,
     containerClassName,
     containerStyle,
     imageClassName,
@@ -90,7 +88,11 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
   );
   const forceFallback =
     import.meta.env.MODE !== 'production' && debugVisualFlags.forceCoverFallback;
-  const selectedSrc = forceFallback || failed || !path ? fallbackSrc : sources.src;
+  const showFallback = forceFallback || failed || !path;
+  const selectedSrc = showFallback ? null : sources.src;
+  const fallbackLabelled = Boolean(alt)
+    && imageProps['aria-hidden'] !== true
+    && imageProps['aria-hidden'] !== 'true';
 
   // This resets on the *requested* source, never on `selectedSrc`. Keying it to
   // `selectedSrc` fed the fallback swap back into the reset: an errored cover
@@ -112,10 +114,10 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
   // timer: otherwise every fast (cached) cover re-rendered once, 100 ms after
   // mounting, to set a flag that `showLoading` then ignores.
   useEffect(() => {
-    if (!path || decoded) return;
+    if (!path || decoded || showFallback) return;
     const timer = window.setTimeout(() => setShowDelayedSkeleton(true), skeletonDelayMs);
     return () => window.clearTimeout(timer);
-  }, [path, sources.src, skeletonDelayMs, decoded]);
+  }, [path, sources.src, skeletonDelayMs, decoded, showFallback]);
 
   const reveal = useCallback(async (image: HTMLImageElement) => {
     const decodeStartedAt = performance.now();
@@ -184,13 +186,13 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
   };
 
   const handleError: NonNullable<ImgHTMLAttributes<HTMLImageElement>['onError']> = (event) => {
-    if (!failed) setFailed(true);
-    else setDecoded(true);
+    setFailed(true);
+    setDecoded(true);
     onError?.(event);
   };
 
   const waitingForService = Boolean(path && !remote && !service?.configured && !failed);
-  const showLoading = showSkeleton && showDelayedSkeleton && (!decoded || waitingForService);
+  const showLoading = showSkeleton && showDelayedSkeleton && !showFallback && (!decoded || waitingForService);
 
   return (
     <span
@@ -203,12 +205,25 @@ export const CoverImage = forwardRef<HTMLImageElement, CoverImageProps>(function
       data-cover-variant={variant}
     >
       {showLoading && <span className="cover-skeleton absolute inset-0 z-0" aria-hidden="true" />}
-      {selectedSrc && (
+      {showFallback ? (
+        <span
+          className={cn('cover-fallback relative z-[1] block h-auto w-[300px] overflow-hidden', imageClassName)}
+          style={imageStyle}
+          role={fallbackLabelled ? 'img' : undefined}
+          aria-label={fallbackLabelled ? alt : undefined}
+          aria-hidden={fallbackLabelled ? imageProps['aria-hidden'] : true}
+        >
+          <span className="cover-fallback-content" aria-hidden="true">
+            <ImageIcon className="cover-fallback-icon" />
+            <span className="cover-fallback-label">No cover</span>
+          </span>
+        </span>
+      ) : (
         <img
           {...imageProps}
           ref={attachImage}
-          src={selectedSrc}
-          srcSet={!forceFallback && !failed ? sources.srcSet : undefined}
+          src={sources.src}
+          srcSet={sources.srcSet}
           sizes={sizes ?? sources.sizes}
           alt={alt}
           loading={priority === 'high' ? 'eager' : 'lazy'}

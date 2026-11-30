@@ -149,9 +149,9 @@ function MostAwardedInspector({
                 variant="card"
                 priority="high"
                 sizes="320px"
-                containerClassName="flex items-center justify-center"
+                containerClassName="flex h-full items-center justify-center"
                 containerStyle={{ width: printWidth }}
-                imageClassName="h-auto w-full rounded-[6px] object-contain shadow-[0_22px_40px_-16px_rgba(0,0,0,0.8)] ring-1 ring-white/[0.08]"
+                imageClassName="h-auto max-h-full w-full rounded-[6px] object-contain shadow-[0_22px_40px_-16px_rgba(0,0,0,0.8)] ring-1 ring-white/[0.08]"
                 onLoad={(event) => {
                   const image = event.currentTarget;
                   if (image.naturalWidth > 0 && image.naturalHeight > 0) {
