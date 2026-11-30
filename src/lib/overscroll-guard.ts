@@ -16,18 +16,17 @@ export function isMacPlatform(): boolean {
 // as scrollable by the engine, so it's included in the axis check.
 const SCROLLABLE_OVERFLOW = /^(auto|scroll|clip|overlay)$/;
 
+// Geometry first: most ancestors don't overflow, so they never pay for a
+// computed-style lookup.
 function isScrollable(el: HTMLElement, axis: "x" | "y"): boolean {
-  const style = getComputedStyle(el);
   if (axis === "y") {
-    return (
-      el.scrollHeight - el.clientHeight > 1 &&
-      (SCROLLABLE_OVERFLOW.test(style.overflowY) || SCROLLABLE_OVERFLOW.test(style.overflow))
-    );
+    if (el.scrollHeight - el.clientHeight <= 1) return false;
+    const style = getComputedStyle(el);
+    return SCROLLABLE_OVERFLOW.test(style.overflowY) || SCROLLABLE_OVERFLOW.test(style.overflow);
   }
-  return (
-    el.scrollWidth - el.clientWidth > 1 &&
-    (SCROLLABLE_OVERFLOW.test(style.overflowX) || SCROLLABLE_OVERFLOW.test(style.overflow))
-  );
+  if (el.scrollWidth - el.clientWidth <= 1) return false;
+  const style = getComputedStyle(el);
+  return SCROLLABLE_OVERFLOW.test(style.overflowX) || SCROLLABLE_OVERFLOW.test(style.overflow);
 }
 
 function wheelDeltaToPixels(delta: number, mode: number, el: HTMLElement | null, axis: "x" | "y"): number {
@@ -65,7 +64,15 @@ function scrollableAncestor(el: HTMLElement | null, axis: "x" | "y"): HTMLElemen
   return null;
 }
 
+// The listener is non-passive, so WebKit holds the first wheel event of each
+// gesture for the main thread. If that event isn't prevented, the rest of the
+// gesture — momentum included — scrolls natively on the scrolling thread and
+// reaches the DOM uncancelable. Keep it that way: intervene only when the
+// gesture's own direction would overshoot, and never on an uncancelable event.
 function handleWheel(event: WheelEvent): void {
+  // Uncancelable: the engine is already scrolling it and preventDefault() is a
+  // no-op, so writing scrollTop here would move the page a second time.
+  if (!event.cancelable) return;
   if (event.ctrlKey) return; // pinch-zoom emulation — never touch it.
   if (!(event.target instanceof Element)) return;
 
@@ -78,54 +85,42 @@ function handleWheel(event: WheelEvent): void {
     }
   }
 
-  let dy = wheelDeltaToPixels(event.deltaY, event.deltaMode, el, "y");
-  let dx = wheelDeltaToPixels(event.deltaX, event.deltaMode, el, "x");
-  if (Math.abs(dy) < 0.5 && Math.abs(dx) < 0.5) return;
+  const dy = wheelDeltaToPixels(event.deltaY, event.deltaMode, el, "y");
+  const dx = wheelDeltaToPixels(event.deltaX, event.deltaMode, el, "x");
 
-  // Hand each axis' delta to the nearest ancestors that can scroll it, the way
-  // the engine's scroll chaining does — minus the overscroll at the end.
-  const moves: Array<{ el: HTMLElement; top?: number; left?: number }> = [];
+  // Only the dominant axis counts. Trackpad swipes carry a pixel or two of
+  // drift on the other axis, which the engine rails away natively; nothing
+  // scrolls that axis, so treating it as overscroll would cancel ordinary
+  // mid-list scrolls and drive them by hand.
+  const axis = Math.abs(dy) >= Math.abs(dx) ? "y" : "x";
+  let delta = axis === "y" ? dy : dx;
+  if (Math.abs(delta) < 0.5) return;
+
+  // Hand the delta to the nearest ancestors that can scroll it, the way the
+  // engine's scroll chaining does — minus the overscroll at the end.
+  const moves: Array<{ el: HTMLElement; to: number }> = [];
   for (const node of path) {
-    if (!(node instanceof HTMLElement)) continue;
+    if (!(node instanceof HTMLElement) || !isScrollable(node, axis)) continue;
 
-    if (Math.abs(dy) >= 0.5 && isScrollable(node, "y")) {
-      const room = dy > 0
-        ? node.scrollHeight - node.clientHeight - node.scrollTop
-        : -node.scrollTop;
-      const consume = Math.abs(dy) <= Math.abs(room) ? dy : room;
-      if (Math.abs(consume) >= 0.5) {
-        moves.push({ el: node, top: node.scrollTop + consume });
-        dy -= consume;
-      } else {
-        dy = 0;
-      }
-    }
-
-    if (Math.abs(dx) >= 0.5 && isScrollable(node, "x")) {
-      const room = dx > 0
-        ? node.scrollWidth - node.clientWidth - node.scrollLeft
-        : -node.scrollLeft;
-      const consume = Math.abs(dx) <= Math.abs(room) ? dx : room;
-      if (Math.abs(consume) >= 0.5) {
-        moves.push({ el: node, left: node.scrollLeft + consume });
-        dx -= consume;
-      } else {
-        dx = 0;
-      }
-    }
-
-    if (Math.abs(dy) < 0.5 && Math.abs(dx) < 0.5) break;
+    const pos = axis === "y" ? node.scrollTop : node.scrollLeft;
+    const max = axis === "y"
+      ? node.scrollHeight - node.clientHeight
+      : node.scrollWidth - node.clientWidth;
+    const room = delta > 0 ? max - pos : -pos;
+    const consume = Math.abs(delta) <= Math.abs(room) ? delta : room;
+    if (Math.abs(consume) < 0.5) return; // pinned at its edge — leave it to the engine
+    moves.push({ el: node, to: pos + consume });
+    delta -= consume;
+    if (Math.abs(delta) < 0.5) return; // fully consumed natively
   }
-
-  if (Math.abs(dy) < 0.5 && Math.abs(dx) < 0.5) return; // fully consumed natively
 
   // Some delta was left over (nothing scrollable, or an edge was reached):
   // apply what fits ourselves so the scroller lands exactly on the boundary,
   // then swallow the event so WebKit can't turn the remainder into a bounce.
   event.preventDefault();
   for (const move of moves) {
-    if (move.top !== undefined) move.el.scrollTop = move.top;
-    if (move.left !== undefined) move.el.scrollLeft = move.left;
+    if (axis === "y") move.el.scrollTop = move.to;
+    else move.el.scrollLeft = move.to;
   }
 }
 

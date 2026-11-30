@@ -151,7 +151,9 @@ body {
    scroll containers too, and Chromium can trap wheel input over them instead
    of passing it to the page. Keep each axis independent so horizontal strips
    still pass vertical wheel input through. The macOS guard in
-   lib/overscroll-guard.ts remains the WebKit/keyboard backstop. */
+   lib/overscroll-guard.ts remains the WebKit/keyboard backstop, but it leaves
+   a scroller already pinned at its edge to the engine — so any class that
+   scrolls through its own CSS rule must be listed here too. */
 html,
 body,
 .overflow-auto,
@@ -160,12 +162,17 @@ body,
 }
 
 .overflow-x-auto,
-.overflow-x-scroll {
+.overflow-x-scroll,
+.settings-top-bar,
+.path-display,
+.changelog-markdown pre {
   overscroll-behavior-x: none;
 }
 
 .overflow-y-auto,
-.overflow-y-scroll {
+.overflow-y-scroll,
+.settings-content,
+.modal-content {
   overscroll-behavior-y: none;
 }
 
