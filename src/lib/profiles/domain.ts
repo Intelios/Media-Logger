@@ -34,6 +34,11 @@ export interface ProfileSummary extends ProfileIdentity {
   image_url?: string;
   crop?: CropData;
   track_avg_history?: boolean;
+  /** Up to three of the profile's best covers (highest score, then newest), for
+   *  a profile with no image of its own. */
+  covers?: string[];
+  /** The newest completion date among its entries (YYYY-MM-DD), if any. */
+  latest_date?: string;
 }
 
 export interface ProfileIndex {
@@ -75,7 +80,8 @@ export type ProfileEntrySource = Pick<
   | 'series'
 >;
 
-export type ProfileAggregationEntry = ProfileEntrySource & Pick<MediaEntry, 'review_score'>;
+export type ProfileAggregationEntry = ProfileEntrySource
+  & Pick<MediaEntry, 'review_score' | 'image_url' | 'completion_date'>;
 
 export function isProfileType(value: string): value is ProfileType {
   return PROFILE_TYPE_SET.has(value);

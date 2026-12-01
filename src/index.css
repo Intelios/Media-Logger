@@ -2626,17 +2626,683 @@ html[data-debug-outlines="true"] textarea {
   animation: award-header-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Profile rating bar — fill grows from 0 on open; the lit cap travels with the tip
-   (same duration/easing keeps the cap glued to the fill's leading edge). */
-@keyframes profile-bar-grow {
-  from {
-    width: 0;
-  }
+/* ── Profiles ──────────────────────────────────────────────────────────────────
+   Index cards (the profile's own image on a plate lit in its colours), the
+   profile stage (a tilted wall of its covers under a light tinted by the
+   image), the pinned bar and the timeline. A profile's colours arrive as
+   --art-light / --art-wash (components/profiles/profile-art.ts). */
+
+.profile-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 300px;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-radius: 19px;
+  color: #8e8e93;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  transition: box-shadow 0.2s;
 }
 
-@keyframes profile-bar-cap {
-  from {
-    left: 0;
+.profile-search:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 60%, transparent);
+}
+
+.profile-round-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #c7c7cc;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s;
+}
+
+.profile-round-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.profile-round-btn.is-active {
+  color: #fff;
+  background: color-mix(in srgb, var(--color-primary) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 50%, transparent);
+}
+
+.profile-chip {
+  height: 34px;
+  padding: 0 13px 0 11px;
+  border-radius: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #8e8e93;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s;
+}
+
+.profile-chip:hover,
+.profile-chip.is-active {
+  color: #fff;
+}
+
+/* Index card */
+.profile-card {
+  position: relative;
+  height: 100%;
+  border-radius: 20px;
+  background: rgba(30, 30, 32, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 30px rgba(0, 0, 0, 0.3);
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.45s;
+}
+
+.profile-card:hover,
+.profile-card.is-menu-open {
+  transform: translateY(-4px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 22px 44px rgba(0, 0, 0, 0.5);
+}
+
+.profile-card-hit {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  text-align: left;
+}
+
+.profile-card-hit:disabled {
+  cursor: default;
+}
+
+.profile-card-hit:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.profile-card-more {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.profile-card:hover .profile-card-more,
+.profile-card.is-menu-open .profile-card-more,
+.profile-card-more:focus-visible {
+  opacity: 1;
+}
+
+.profile-art {
+  position: relative;
+  height: 196px;
+  overflow: hidden;
+  border-radius: 20px 20px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-art-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(60% 70% at 50% 18%, rgba(255, 255, 255, 0.2), transparent 70%);
+}
+
+.profile-art-floor {
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  bottom: 9%;
+  height: 16px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.5), transparent);
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.5s;
+}
+
+.profile-art-logo {
+  position: relative;
+  z-index: 1;
+  width: 70%;
+  height: 62%;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.profile-art-logo img {
+  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.45));
+}
+
+.profile-card:hover .profile-art-logo {
+  transform: translateY(-6px) scale(1.05);
+}
+
+.profile-card:hover .profile-art-floor {
+  transform: scaleX(0.82);
+  opacity: 0.7;
+}
+
+.profile-art-fill {
+  position: absolute;
+  inset: 0;
+}
+
+.profile-art-photo {
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.profile-card:hover .profile-art-photo {
+  transform: scale(1.04);
+}
+
+.profile-art-slices {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 3px;
+  transition: gap 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.profile-card:hover .profile-art-slices {
+  gap: 9px;
+}
+
+.profile-art-slice {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+}
+
+.profile-rating-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Glass dropdown (ProfileMenu) */
+.profile-menu {
+  background: color-mix(in srgb, var(--color-surface) 42%, transparent);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+}
+
+/* Stage */
+.profile-stage {
+  position: relative;
+  min-height: 424px;
+  overflow: hidden;
+}
+
+.profile-stage-wall {
+  position: absolute;
+  left: -80px;
+  right: -80px;
+  top: -70px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: 118px;
+  gap: 10px;
+  transform: rotate(-5deg);
+  opacity: 0.34;
+  pointer-events: none;
+}
+
+.profile-stage-dim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(48% 62% at 50% 40%, rgba(18, 18, 18, 0.82) 0%, rgba(18, 18, 18, 0.55) 60%, rgba(18, 18, 18, 0.35) 100%);
+}
+
+.profile-stage-wash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    62% 90% at 50% 0%,
+    color-mix(in srgb, var(--art-wash, transparent) 42%, transparent) 0%,
+    color-mix(in srgb, var(--art-wash, transparent) 20%, transparent) 45%,
+    transparent 75%
+  );
+}
+
+.profile-stage-cone {
+  position: absolute;
+  left: 50%;
+  top: -60px;
+  width: 860px;
+  height: 520px;
+  transform: translateX(-50%);
+  filter: blur(10px);
+  pointer-events: none;
+  background: conic-gradient(
+    from 180deg at 50% 0%,
+    transparent 152deg,
+    color-mix(in srgb, var(--art-light, #e6ecf7) 8%, transparent) 166deg,
+    color-mix(in srgb, var(--art-light, #e6ecf7) 17%, transparent) 180deg,
+    color-mix(in srgb, var(--art-light, #e6ecf7) 8%, transparent) 194deg,
+    transparent 208deg
+  );
+}
+
+.profile-stage-floor {
+  position: absolute;
+  left: 50%;
+  top: 150px;
+  width: 280px;
+  height: 30px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--art-light, #e6ecf7) 28%, transparent), transparent);
+}
+
+.profile-stage-fade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(18, 18, 18, 0.3) 0%, transparent 25%, transparent 70%, var(--color-background) 100%);
+}
+
+.profile-stage-name {
+  margin-top: 4px;
+  max-width: 960px;
+  font-size: clamp(38px, 4.6vw, 58px);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  color: #fff;
+  text-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  overflow-wrap: anywhere;
+}
+
+.profile-glass-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: background-color 0.2s;
+}
+
+.profile-glass-btn:hover {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.profile-emblem-float {
+  filter: drop-shadow(0 20px 30px rgba(0, 0, 0, 0.55));
+}
+
+.profile-emblem-float-sm {
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.5));
+}
+
+.profile-emblem-tile {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 22px 40px rgba(0, 0, 0, 0.55);
+}
+
+.profile-emblem-tile-sm {
+  flex: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+.profile-emblem-camera {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(20, 22, 28, 0.85);
+  box-shadow: 0 0 0 3px rgba(18, 18, 18, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  transition: background-color 0.2s, transform 0.2s;
+}
+
+.profile-emblem-camera:hover {
+  background: rgba(40, 44, 54, 0.95);
+  transform: scale(1.06);
+}
+
+.profile-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 26px;
+  border-radius: 12px;
+}
+
+.profile-stat.is-button {
+  transition: background-color 0.2s;
+}
+
+.profile-stat.is-button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.profile-stat-value {
+  font-size: 26px;
+  line-height: 28px;
+  font-weight: 750;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #a1a1a6;
+}
+
+.profile-stat-rule {
+  width: 1px;
+  height: 38px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.profile-award-pill {
+  height: 34px;
+  max-width: 280px;
+  padding: 0 14px 0 4px;
+  border-radius: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #fcd34d;
+  white-space: nowrap;
+  background: rgba(40, 32, 12, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.38);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.3s;
+}
+
+.profile-award-pill:hover {
+  transform: translateY(-2px);
+  background: rgba(60, 46, 14, 0.85);
+}
+
+.profile-award-pill.is-more {
+  padding: 0 14px;
+}
+
+/* View switch and sort */
+.profile-seg-group {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+.profile-seg {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #a1a1a6;
+  white-space: nowrap;
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s;
+}
+
+.profile-seg:hover {
+  color: #f5f5f7;
+}
+
+.profile-seg.is-active {
+  color: #fff;
+  font-weight: 600;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 30%, transparent), color-mix(in srgb, var(--color-primary) 14%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 40%, transparent);
+}
+
+.profile-seg-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: #8e8e93;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-seg.is-active .profile-seg-count {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.profile-seg-group.is-compact {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+}
+
+.profile-seg-group.is-compact .profile-seg {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 9px;
+  gap: 7px;
+  font-size: 13px;
+}
+
+.profile-sort-btn {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #c7c7cc;
+  white-space: nowrap;
+  transition: color 0.2s;
+}
+
+.profile-sort-btn:hover {
+  color: #fff;
+}
+
+/* Pinned bar: takes no space, and slides in once the view switch has
+   scrolled out of sight (ProfileDetailView). Sticky offsets count from inside
+   the scroll container's padding, so -24px (the main area's p-6) pins it
+   flush to the top of the window. */
+.profile-bar-anchor {
+  position: sticky;
+  top: -24px;
+  z-index: 30;
+  height: 0;
+}
+
+.profile-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 64px;
+  box-sizing: border-box;
+  padding: 0 24px 0 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  background: rgba(16, 16, 18, 0.74);
+  backdrop-filter: blur(24px) saturate(1.5);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.07), 0 12px 30px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.profile-bar.is-visible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.profile-bar-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 460px;
+  pointer-events: none;
+  background: radial-gradient(55% 150% at 14% 50%, color-mix(in srgb, var(--art-wash, transparent) 55%, transparent), transparent 72%);
+}
+
+.profile-bar-btn {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: background-color 0.2s;
+}
+
+.profile-bar-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* Timeline */
+.profile-tl-year {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 34px;
+  box-sizing: content-box;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #f5f5f7;
+}
+
+.profile-tl-year-rule {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0));
+}
+
+.profile-tl-rail {
+  position: absolute;
+  left: 14px;
+  width: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.profile-tl-node {
+  position: absolute;
+  z-index: 1;
+  left: 9px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--color-background);
+}
+
+.profile-tl-row {
+  display: flex;
+  width: 100%;
+  height: 88px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 18px;
+  padding: 8px 18px 8px 8px;
+  border-radius: 16px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  transition: background-color 0.25s, box-shadow 0.25s;
+}
+
+.profile-tl-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.profile-tl-award {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 260px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border-radius: 11px;
+  background: #fbbf24;
+  color: #3b2a05;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-card,
+  .profile-art-logo,
+  .profile-art-floor,
+  .profile-art-photo,
+  .profile-art-slices,
+  .profile-award-pill,
+  .profile-emblem-camera,
+  .profile-bar {
+    transition: none;
+  }
+
+  .profile-card:hover,
+  .profile-card.is-menu-open,
+  .profile-card:hover .profile-art-logo,
+  .profile-card:hover .profile-art-photo,
+  .profile-award-pill:hover,
+  .profile-emblem-camera:hover,
+  .profile-bar {
+    transform: none;
   }
 }
 
@@ -4082,125 +4748,6 @@ html[data-debug-outlines="true"] textarea {
   .home-marquee-drift {
     animation: none;
   }
-}
-
-/* Ambient-blur list card */
-.media-list-card {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  height: 100px;
-  border-radius: 16px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  cursor: pointer;
-  opacity: 0;
-  animation: cardEnter 0.5s ease-out forwards;
-  transition: border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
-}
-
-.media-list-card:hover {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
-  z-index: 10;
-}
-
-.media-list-card-blur {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background-size: cover;
-  background-position: center;
-  filter: blur(18px) saturate(1.3);
-  transform: scale(1.25);
-  opacity: 0.45;
-  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.5) 35%, transparent 75%);
-  mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.5) 35%, transparent 75%);
-  pointer-events: none;
-}
-
-.media-list-card-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: linear-gradient(to right, rgba(10, 10, 10, 0.55), rgba(10, 10, 10, 0.15));
-  pointer-events: none;
-}
-
-/* Cover slot — an in-flow flex item, so the body starts to the right of it.
-   The <img> inside is sized/cropped by its own utility classes. */
-.media-list-card-thumb {
-  position: relative;
-  z-index: 2;
-  width: 110px;
-  height: 100%;
-  flex-shrink: 0;
-  align-self: stretch;
-}
-
-.media-list-card-body {
-  position: relative;
-  z-index: 2;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.3rem;
-  padding: 0.5rem 0.85rem;
-}
-
-/* Interactive variant — pointer + hover emphasis (Profiles passes onClick) */
-.media-list-card-interactive {
-  cursor: pointer;
-}
-
-/* Profile-color surface tint layer — sits above the dark overlay (z-1), below content (z-2) */
-.media-list-card-tint {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  mix-blend-mode: screen;
-  opacity: 0.55;
-}
-
-/* Top-right overlay badge slot (milestone First/Latest) */
-.media-list-card-corner {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  z-index: 4;
-}
-
-/* Trailing slot — accent pill (award) or index label (timeline #N) */
-.media-list-card-trailing {
-  position: relative;
-  z-index: 2;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  align-self: center;
-  padding-right: 0.85rem;
-}
-
-/* Row wrapper when a leading rail (timeline line+node) is present */
-.media-list-card-row {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: 0.5rem;
-  animation: cardEnter 0.5s ease-out forwards;
-  opacity: 0;
-}
-
-.media-list-card-row .media-list-card {
-  flex: 1;
-  min-width: 0;
-  animation: none;
-  opacity: 1;
 }
 
 @keyframes cardEnter {

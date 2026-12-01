@@ -8,7 +8,7 @@ import type { CoverPriority } from "./CoverImage";
 import { MediaCardPoster } from "./MediaCardPoster";
 import type { MediaCardDialogKind } from "./MediaCardDialogs";
 import type { PosterMenuAction } from "./PosterActionSheet";
-import { getContextInfo } from "../lib/entry-context";
+import { getContextInfo, omitProfileFromContext } from "../lib/entry-context";
 
 const loadMediaCardDialogs = () => import("./MediaCardDialogs");
 const LazyMediaCardDialogs = React.lazy(loadMediaCardDialogs);
@@ -49,6 +49,8 @@ interface MediaCardProps {
   /** Host-page controls, shown as one row under the platinum and award chips. */
   topLeftActions?: React.ReactNode;
   onNavigateToParent?: (parentEntryId: number, parentName: string) => void;
+  /** The profile whose page this card is on: its name is left out of the bylines. */
+  omitProfile?: { type: string; name: string };
 }
 
 function MediaCardDialogFallback() {
@@ -73,12 +75,13 @@ export const MediaCard = React.memo(function MediaCard({
   imagePriority = 'auto',
   topLeftActions,
   onNavigateToParent,
+  omitProfile,
 }: MediaCardProps) {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeDialog, setActiveDialog] = useState<MediaCardDialogKind | null>(null);
   const [dialogEntry, setDialogEntry] = useState<MediaEntry | null>(null);
-  const contextInfo = getContextInfo(entry);
+  const contextInfo = omitProfileFromContext(getContextInfo(entry), omitProfile);
 
   // Stable, so the sheet's open effect only runs when it actually opens.
   const handleMenuOpenChange = useCallback((open: boolean) => {

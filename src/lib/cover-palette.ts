@@ -13,6 +13,14 @@ export interface CoverPalette {
   shadow: string;
   base: string;
   accent: string;
+  /** Share of the image (0–1) that is see-through: high for a cut-out logo. */
+  transparency?: number;
+  /** Raw border colour when the whole border is one flat colour. */
+  edge?: string | null;
+  /** Mean lightness (0–1) of the opaque pixels. */
+  lightness?: number;
+  /** The art has no real hue (a black or white logo). */
+  monochrome?: boolean;
 }
 
 interface CoverPaletteEntry {
@@ -137,6 +145,16 @@ function requestPalette(path: string): void {
  * until extracted, and for coverless or remote images.
  */
 export function useCoverPalette(imagePath: string | null | undefined): CoverPalette | null {
+  return useCoverPaletteResult(imagePath) ?? null;
+}
+
+/**
+ * Like useCoverPalette, but tells "still extracting" (undefined) apart from
+ * "settled" (a palette, or null for no artwork / no image service). For art
+ * whose whole layout depends on the palette — a logo on a plate versus a photo
+ * filling the frame — so it can wait rather than flash the wrong layout.
+ */
+export function useCoverPaletteResult(imagePath: string | null | undefined): CoverPalette | null | undefined {
   const service = useImageServiceStatus();
   const configured = Boolean(service?.configured);
   const generation = service?.generation ?? null;
@@ -152,7 +170,7 @@ export function useCoverPalette(imagePath: string | null | undefined): CoverPale
       if (set.size === 0) listeners.delete(path);
     };
   }, [path]);
-  const palette = useSyncExternalStore(subscribe, () => (path ? cache.get(path) ?? null : null));
+  const palette = useSyncExternalStore(subscribe, () => (path ? cache.get(path) : null));
 
   useEffect(() => {
     if (!configured || !path) return;
@@ -160,6 +178,9 @@ export function useCoverPalette(imagePath: string | null | undefined): CoverPale
     requestPalette(path);
   }, [configured, generation, path]);
 
+  // Without the image service (browser-only dev, or not yet configured) no
+  // palette will ever arrive, so the wait is over.
+  if (palette === undefined && !configured) return null;
   return palette;
 }
 

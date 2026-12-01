@@ -34,11 +34,37 @@ interface ProfileMetadataRow {
   track_avg_history: number;
 }
 
+interface CoverCandidate {
+  path: string;
+  score: number;
+  date: string;
+}
+
 interface ProfileAggregate {
   identity: ProfileIdentity;
   count: number;
   totalScore: number;
   ratedCount: number;
+  latestDate: string;
+  covers: CoverCandidate[];
+}
+
+/** How many covers a profile keeps for its no-image collage. */
+const PROFILE_COVER_COUNT = 3;
+
+/** Highest score first, then the newest: the covers a profile is best known by. */
+function compareCoverCandidates(left: CoverCandidate, right: CoverCandidate): number {
+  return right.score - left.score || right.date.localeCompare(left.date);
+}
+
+/** Keeps `covers` as the best PROFILE_COVER_COUNT candidates, in order. */
+function offerCover(covers: CoverCandidate[], candidate: CoverCandidate): void {
+  if (covers.some((cover) => cover.path === candidate.path)) return;
+  if (covers.length === PROFILE_COVER_COUNT
+    && compareCoverCandidates(candidate, covers[covers.length - 1]) >= 0) return;
+  covers.push(candidate);
+  covers.sort(compareCoverCandidates);
+  if (covers.length > PROFILE_COVER_COUNT) covers.pop();
 }
 
 let profileIndexRevision = 0;
@@ -65,7 +91,8 @@ async function buildProfileIndex(): Promise<ProfileIndex> {
   const db = await dbService.connect();
   const [entries, metadataRows, hiddenRows] = await Promise.all([
     db.select<ProfileAggregationEntry[]>(
-      `SELECT entry_type, review_score, director, actress, artist, author, platform, franchise, series
+      `SELECT entry_type, review_score, image_url, completion_date,
+              director, actress, artist, author, platform, franchise, series
        FROM entries
        WHERE 1 = 1${adultExclusionSql()}
        ORDER BY id ASC`,
@@ -89,11 +116,18 @@ async function buildProfileIndex(): Promise<ProfileIndex> {
         count: 0,
         totalScore: 0,
         ratedCount: 0,
+        latestDate: '',
+        covers: [],
       };
       aggregate.count += 1;
       if (entry.review_score != null) {
         aggregate.totalScore += entry.review_score;
         aggregate.ratedCount += 1;
+      }
+      const date = entry.completion_date ?? '';
+      if (date > aggregate.latestDate) aggregate.latestDate = date;
+      if (entry.image_url) {
+        offerCover(aggregate.covers, { path: entry.image_url, score: entry.review_score ?? -1, date });
       }
       aggregates.set(key, aggregate);
     }
@@ -124,6 +158,8 @@ async function buildProfileIndex(): Promise<ProfileIndex> {
       image_url: row?.image_url,
       crop: parseCropData(row?.crop_data),
       track_avg_history: row?.track_avg_history === 1,
+      covers: aggregate.covers.map((cover) => cover.path),
+      latest_date: aggregate.latestDate || undefined,
     });
   }
   profiles.sort((a, b) => b.count - a.count);

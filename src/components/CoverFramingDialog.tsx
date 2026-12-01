@@ -37,9 +37,7 @@ import { IndexTabPanel } from "./IndexTabPanel";
 // with the Edit form.
 
 /** The poster's 2:3 shape at editing size. */
-const FRAME: FrameSize = { width: 280, height: 420 };
-/** Asks for enough pixels to stay sharp at full zoom on a 2x display. */
-const ART_SIZES = `${FRAME.width * COVER_FRAMING_MAX_SCALE}px`;
+const POSTER_FRAME: FrameSize = { width: 280, height: 420 };
 const KEY_NUDGE_PX = 8;
 const KEY_NUDGE_FAST_PX = 32;
 const KEY_ZOOM_STEP = 0.1;
@@ -56,10 +54,29 @@ interface CoverFramingDialogProps {
   initial: CoverFraming | null;
   onCancel: () => void;
   /** Persist the framing. The dialog stays open (and shows saving) until it settles. */
-  onSave: (framing: CoverFraming) => void | Promise<void>;
+  onSave: (framing: CoverFraming, fit: 'cover' | 'contain') => void | Promise<void>;
+  /** The frame's shape at editing size. Defaults to the poster's 2:3. */
+  frame?: FrameSize;
+  /** The tab's label. */
+  tab?: string;
+  /**
+   * Offer "Fit whole image" (profile images) in place of the card-shading
+   * preview. When it's on, the art is shown whole and can't be moved.
+   */
+  initialFit?: 'cover' | 'contain';
 }
 
-export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave }: CoverFramingDialogProps) {
+export function CoverFramingDialog({
+  name,
+  path,
+  src,
+  initial,
+  onCancel,
+  onSave,
+  frame: FRAME = POSTER_FRAME,
+  tab = "Adjust Cover",
+  initialFit,
+}: CoverFramingDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -69,11 +86,23 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
   const [draft, setDraft] = useState<CoverFraming>(initial ?? DEFAULT_COVER_FRAMING);
   const [natural, setNatural] = useState<FrameSize | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [shading, setShading] = useState(true);
+  const offersFit = initialFit !== undefined;
+  const [shading, setShading] = useState(!offersFit);
+  const [fit, setFit] = useState<'cover' | 'contain'>(initialFit ?? 'cover');
+  const contained = fit === 'contain';
+  /** Asks for enough pixels to stay sharp at full zoom on a 2x display. */
+  const artSizes = `${FRAME.width * COVER_FRAMING_MAX_SCALE}px`;
+  // The wheel listener is bound once; it reads the live frame and fit here.
+  const frameSizeRef = useRef(FRAME);
+  frameSizeRef.current = FRAME;
+  const containedRef = useRef(contained);
+  containedRef.current = contained;
   const [saving, setSaving] = useState(false);
   // Staged covers have no palette yet; the neutral shadow stands in.
   const palette = useCoverPalette(src ? null : path);
   const shadow = palette?.shadow ?? FALLBACK_SHADOW;
+  // A whole image sits on its own edge colour, as it does on the profile card.
+  const backdrop = contained ? (palette?.edge ?? shadow) : shadow;
 
   useEscapeToClose(true, onCancel);
   useFocusTrap(true, panelRef);
@@ -107,7 +136,8 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
       event.preventDefault();
       const size = naturalRef.current;
       const frame = frameRef.current;
-      if (!size || !frame) return;
+      const FRAME = frameSizeRef.current;
+      if (!size || !frame || containedRef.current) return;
       const rect = frame.getBoundingClientRect();
       const anchor = {
         x: clamp(((event.clientX - rect.left) / rect.width) * FRAME.width, 0, FRAME.width),
@@ -122,7 +152,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
   }, []);
 
   const beginDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || !naturalRef.current || saving) return;
+    if (event.button !== 0 || !naturalRef.current || saving || contained) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, base: draft };
@@ -151,7 +181,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
   // Arrow keys move the art like a drag (Shift for bigger steps); +/- zoom.
   const handleFrameKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const size = naturalRef.current;
-    if (!size) return;
+    if (!size || contained) return;
     const step = event.shiftKey ? KEY_NUDGE_FAST_PX : KEY_NUDGE_PX;
     const pan = (dx: number, dy: number) => setDraft((current) => panCoverFraming(current, dx, dy, FRAME, size));
     switch (event.key) {
@@ -171,13 +201,15 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onSave(normalizeCoverFraming(draft));
+      await onSave(normalizeCoverFraming(draft), fit);
     } finally {
       setSaving(false);
     }
   };
 
-  const ghostRect = natural ? framedImageRect(draft, FRAME, natural) : null;
+  const ghostRect = natural && !contained ? framedImageRect(draft, FRAME, natural) : null;
+  const artStyle = contained ? undefined : coverFramingStyle(draft);
+  const artFit = contained ? "object-contain" : "object-cover";
 
   const renderArt = (role: "frame" | "ghost") => {
     const framed = role === "frame";
@@ -189,8 +221,8 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
           alt=""
           draggable={false}
           onLoad={framed ? handleImageLoad : undefined}
-          className={cn("h-full w-full", framed ? "absolute inset-0 object-cover" : "block")}
-          style={framed ? coverFramingStyle(draft) : undefined}
+          className={cn("h-full w-full", framed ? `absolute inset-0 ${artFit}` : "block")}
+          style={framed ? artStyle : undefined}
         />
       );
     }
@@ -199,7 +231,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
         ref={framed ? measureImage : undefined}
         path={path}
         variant="hero"
-        sizes={ART_SIZES}
+        sizes={artSizes}
         priority="high"
         alt=""
         draggable={false}
@@ -207,8 +239,8 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
         onLoad={framed ? handleImageLoad : undefined}
         onError={framed ? handleImageError : undefined}
         containerClassName={framed ? "absolute inset-0" : "h-full w-full"}
-        imageClassName={framed ? "h-full w-full object-cover" : "h-full w-full"}
-        imageStyle={framed ? coverFramingStyle(draft) : undefined}
+        imageClassName={framed ? `h-full w-full ${artFit}` : "h-full w-full"}
+        imageStyle={framed ? artStyle : undefined}
       />
     );
   };
@@ -229,7 +261,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
     >
       <IndexTabPanel
         ref={panelRef}
-        tab="Adjust Cover"
+        tab={tab}
         tone="sky"
         title={name}
         onClose={onCancel}
@@ -245,7 +277,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
           onLostPointerCapture={endDrag}
           className={cn(
             "relative mt-4 flex h-[512px] touch-none select-none items-center justify-center overflow-hidden border-y border-white/5 bg-black/40",
-            natural && (dragging ? "cursor-grabbing" : "cursor-grab"),
+            natural && !contained && (dragging ? "cursor-grabbing" : "cursor-grab"),
           )}
         >
           <div className="relative" style={{ width: FRAME.width, height: FRAME.height }}>
@@ -266,7 +298,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
               aria-label="Cover framing. Arrow keys move the art; plus and minus zoom."
               onKeyDown={handleFrameKeyDown}
               className="absolute inset-0 overflow-hidden rounded-[15px] shadow-[0_20px_50px_rgba(0,0,0,0.55)] outline-none ring-2 ring-white/85 focus-visible:ring-primary"
-              style={{ backgroundColor: shadow }}
+              style={{ backgroundColor: backdrop }}
             >
               {renderArt("frame")}
               {shading && (
@@ -279,7 +311,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
           </div>
           {/* Below the frame, and above its shading layers (z-[2]) */}
           <div className="pointer-events-none absolute bottom-2.5 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/60 px-3 py-1.5 text-[11px] font-medium text-white/85 backdrop-blur-md">
-            Drag to move · Scroll or pinch to zoom
+            {contained ? "Showing the whole image" : "Drag to move · Scroll or pinch to zoom"}
           </div>
         </div>
 
@@ -293,6 +325,7 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
               step={0.05}
               value={draft.scale}
               onChange={(event) => zoomTo(Number(event.target.value))}
+              disabled={contained}
               aria-label="Zoom"
               className="flex-1 cursor-pointer accent-white"
             />
@@ -308,15 +341,27 @@ export function CoverFramingDialog({ name, path, src, initial, onCancel, onSave 
               >
                 <RotateCcw size={14} /> Reset
               </button>
-              <label className="flex cursor-pointer select-none items-center gap-2 text-xs text-gray-300">
-                <input
-                  type="checkbox"
-                  checked={shading}
-                  onChange={(event) => setShading(event.target.checked)}
-                  className="cursor-pointer accent-white"
-                />
-                Card shading
-              </label>
+              {offersFit ? (
+                <label className="flex cursor-pointer select-none items-center gap-2 text-xs text-gray-300">
+                  <input
+                    type="checkbox"
+                    checked={contained}
+                    onChange={(event) => setFit(event.target.checked ? "contain" : "cover")}
+                    className="cursor-pointer accent-white"
+                  />
+                  Fit whole image
+                </label>
+              ) : (
+                <label className="flex cursor-pointer select-none items-center gap-2 text-xs text-gray-300">
+                  <input
+                    type="checkbox"
+                    checked={shading}
+                    onChange={(event) => setShading(event.target.checked)}
+                    className="cursor-pointer accent-white"
+                  />
+                  Card shading
+                </label>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <button

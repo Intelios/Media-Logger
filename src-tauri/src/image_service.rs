@@ -38,7 +38,16 @@ const LEGACY_THUMBNAIL_NAMESPACE: &str = "cover-thumbnails";
 
 /// Bumped whenever the palette recipe changes, so cached colours from an older
 /// clustering or clamping pass are ignored rather than re-served.
-const PALETTE_VERSION: u32 = 1;
+/// v2: transparent pixels no longer vote, and the art traits (transparency,
+/// edge, lightness, monochrome) ride along for profile images.
+const PALETTE_VERSION: u32 = 2;
+/// Alpha below this counts as see-through when sampling.
+const PALETTE_OPAQUE_ALPHA: u8 = 128;
+/// A border pixel this close (RGB distance) to the border's mean colour counts
+/// as part of a solid edge.
+const PALETTE_EDGE_TOLERANCE: f32 = 26.0;
+/// Share of border pixels that must sit on the mean for the edge to be solid.
+const PALETTE_EDGE_SHARE: f32 = 0.9;
 /// The palette is clustered from a thumbnail of the `small` derivative. 32x48
 /// is ~1.5k pixels: enough for k-means to find the real print colours, small
 /// enough that a whole backlog costs less than one full-size decode.
@@ -260,6 +269,22 @@ pub struct CoverPalette {
     base: String,
     /// Bright stop, for small accents (pips, hairlines) against the other two.
     accent: String,
+    /// Share of the image (0–1) that is see-through. A logo cut out on a
+    /// transparent background reads high; covers and photos read 0.
+    #[serde(default)]
+    transparency: f32,
+    /// The image's border colour, raw (not clamped), when the whole border is
+    /// one solid colour — a square logo on a flat background. Lets a plate
+    /// carry the edge on so the art is never cropped.
+    #[serde(default)]
+    edge: Option<String>,
+    /// Mean lightness (0–1) of the opaque pixels.
+    #[serde(default)]
+    lightness: f32,
+    /// True when the art has no real hue (a black or white logo), so the
+    /// colours above are neutral and a caller may prefer its own light.
+    #[serde(default)]
+    monochrome: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -2166,26 +2191,78 @@ fn dominant_tone(pixels: &[[f32; 3]]) -> (f32, f32) {
 fn compute_palette(image: &DynamicImage) -> CoverPalette {
     let sample = fast_resize(image, PALETTE_SAMPLE_WIDTH, PALETTE_SAMPLE_HEIGHT)
         .unwrap_or_else(|_| image.thumbnail(PALETTE_SAMPLE_WIDTH, PALETTE_SAMPLE_HEIGHT));
-    let pixels: Vec<[f32; 3]> = sample
-        .to_rgb8()
+    let rgba = sample.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let all: Vec<[f32; 3]> = rgba
         .pixels()
         .map(|pixel| [f32::from(pixel[0]), f32::from(pixel[1]), f32::from(pixel[2])])
         .collect();
+    // See-through pixels carry whatever RGB the encoder left behind (usually
+    // black), not the art, so only opaque ones vote. A fully transparent image
+    // falls back to every pixel rather than an empty palette.
+    let opaque: Vec<[f32; 3]> = rgba
+        .pixels()
+        .zip(all.iter())
+        .filter(|(pixel, _)| pixel[3] >= PALETTE_OPAQUE_ALPHA)
+        .map(|(_, color)| *color)
+        .collect();
+    let transparency = 1.0 - opaque.len() as f32 / all.len().max(1) as f32;
+    let pixels = if opaque.is_empty() { &all } else { &opaque };
 
-    let (hue, measured) = dominant_tone(&pixels);
+    let (hue, measured) = dominant_tone(pixels);
+    let monochrome = measured < 0.06;
     // A genuinely monochrome cover keeps a neutral spine: clamping its
     // saturation up to the floor would invent a hue the artwork never had.
-    let saturation = if measured < 0.06 {
+    let saturation = if monochrome {
         0.04
     } else {
         measured.clamp(0.26, 0.70)
     };
+    let lightness =
+        pixels.iter().map(|color| rgb_to_hsl(*color).2).sum::<f32>() / pixels.len().max(1) as f32;
 
     CoverPalette {
         shadow: hex_color(hsl_to_rgb(hue, saturation * 0.9, 0.12)),
         base: hex_color(hsl_to_rgb(hue, saturation, 0.34)),
         accent: hex_color(hsl_to_rgb(hue, (saturation + 0.12).min(0.85), 0.62)),
+        transparency,
+        edge: solid_edge(&rgba, width, height),
+        lightness,
+        monochrome,
     }
+}
+
+/// The border's colour when every edge of the sample is one opaque, flat
+/// colour (a square logo on its own background), otherwise None. Photos and
+/// cut-out logos both fail it: their borders vary or are see-through.
+fn solid_edge(rgba: &image::RgbaImage, width: u32, height: u32) -> Option<String> {
+    if width < 3 || height < 3 {
+        return None;
+    }
+    let mut border: Vec<[f32; 3]> = Vec::with_capacity(2 * (width + height) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            if x != 0 && y != 0 && x != width - 1 && y != height - 1 {
+                continue;
+            }
+            let pixel = rgba.get_pixel(x, y);
+            if pixel[3] < PALETTE_OPAQUE_ALPHA {
+                return None;
+            }
+            border.push([f32::from(pixel[0]), f32::from(pixel[1]), f32::from(pixel[2])]);
+        }
+    }
+    let count = border.len() as f32;
+    let mean = border.iter().fold([0.0f32; 3], |sum, color| {
+        [sum[0] + color[0], sum[1] + color[1], sum[2] + color[2]]
+    });
+    let mean = [mean[0] / count, mean[1] / count, mean[2] / count];
+    let tolerance = PALETTE_EDGE_TOLERANCE * PALETTE_EDGE_TOLERANCE;
+    let on_mean = border
+        .iter()
+        .filter(|color| squared_distance(**color, mean) <= tolerance)
+        .count() as f32;
+    (on_mean / count >= PALETTE_EDGE_SHARE).then(|| hex_color(mean))
 }
 
 fn rgb_to_hsl(color: [f32; 3]) -> (f32, f32, f32) {

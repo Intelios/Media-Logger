@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Eye, EyeOff, Users } from 'lucide-react';
+import { ArrowDownWideNarrow, ChevronDown, Eye, EyeOff, Search, Users } from 'lucide-react';
 import { getProfileKey, type ProfileSummary, type ProfileType } from '../../lib/profiles-logic';
+import { cn } from '../../lib/utils_ui';
+import { useHoverTooltip } from '../HoverTooltip';
 import { VirtualizedCardGrid } from '../VirtualizedCardGrid';
-import { ProfileCard } from './ProfileCards';
+import { ProfileCard, ProfileMenu, useMenuAnchor, type ProfileMenuItem } from './ProfileCards';
 import {
   PROFILE_FILTER_STORAGE_KEY,
+  PROFILE_INDEX_SORTS,
+  PROFILE_INDEX_SORT_KEY,
   PROFILE_TYPE_CONFIGS,
   loadPersistedProfileFilters,
+  loadProfileIndexSort,
+  type ProfileIndexSort,
 } from './profile-config';
 
 interface ProfileIndexViewProps {
@@ -15,6 +21,22 @@ interface ProfileIndexViewProps {
   onOpenProfile: (profile: ProfileSummary) => void;
   onHideProfile: (profile: ProfileSummary) => Promise<void>;
   onUnhideProfile: (profile: ProfileSummary) => Promise<void>;
+}
+
+const GRID_COLUMNS = { base: 1, sm: 2, lg: 3, '2xl': 4 } as const;
+const TOOLTIP = { width: 'content', className: 'rounded-lg px-3 py-1.5 whitespace-nowrap' } as const;
+
+function compareProfiles(sort: ProfileIndexSort): (left: ProfileSummary, right: ProfileSummary) => number {
+  switch (sort) {
+    case 'rating':
+      return (left, right) => right.average_score - left.average_score || right.count - left.count;
+    case 'recent':
+      return (left, right) => (right.latest_date ?? '').localeCompare(left.latest_date ?? '') || right.count - left.count;
+    case 'name':
+      return (left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
+    default:
+      return (left, right) => right.count - left.count;
+  }
 }
 
 export function ProfileIndexView({
@@ -27,20 +49,32 @@ export function ProfileIndexView({
   const [showHidden, setShowHidden] = useState(false);
   const [selectedTypes, setSelectedTypes] = useState<ProfileType[]>(loadPersistedProfileFilters);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sort, setSort] = useState<ProfileIndexSort>(loadProfileIndexSort);
+  const sortMenu = useMenuAnchor();
+  const { bindTooltip } = useHoverTooltip();
 
   useEffect(() => {
     localStorage.setItem(PROFILE_FILTER_STORAGE_KEY, JSON.stringify(selectedTypes));
   }, [selectedTypes]);
+  useEffect(() => {
+    localStorage.setItem(PROFILE_INDEX_SORT_KEY, sort);
+  }, [sort]);
+
+  const source = showHidden ? hiddenProfiles : profiles;
+  const allSelected = selectedTypes.length === PROFILE_TYPE_CONFIGS.length;
+
+  const countsByType = useMemo(() => {
+    const counts = new Map<ProfileType, number>();
+    for (const profile of source) counts.set(profile.type, (counts.get(profile.type) ?? 0) + 1);
+    return counts;
+  }, [source]);
 
   const filteredProfiles = useMemo(() => {
-    let result = showHidden ? hiddenProfiles : profiles;
-    if (selectedTypes.length !== PROFILE_TYPE_CONFIGS.length) {
-      result = result.filter((profile) => selectedTypes.includes(profile.type));
-    }
+    let result = allSelected ? source : source.filter((profile) => selectedTypes.includes(profile.type));
     const query = searchQuery.trim().toLowerCase();
     if (query) result = result.filter((profile) => profile.name.toLowerCase().includes(query));
-    return result;
-  }, [hiddenProfiles, profiles, searchQuery, selectedTypes, showHidden]);
+    return sort === 'entries' ? result : [...result].sort(compareProfiles(sort));
+  }, [allSelected, searchQuery, selectedTypes, sort, source]);
 
   const toggleType = (type: ProfileType) => {
     setSelectedTypes((current) => {
@@ -48,143 +82,139 @@ export function ProfileIndexView({
       return current.length === 1 ? current : current.filter((candidate) => candidate !== type);
     });
   };
+  const showAllTypes = () => setSelectedTypes(PROFILE_TYPE_CONFIGS.map((config) => config.key));
 
-  const allTypes = PROFILE_TYPE_CONFIGS.map((config) => config.key);
+  const sortItems: ProfileMenuItem[] = PROFILE_INDEX_SORTS.map((option) => ({
+    key: option.key,
+    label: option.label,
+    icon: ArrowDownWideNarrow,
+    checked: option.key === sort,
+    onSelect: () => setSort(option.key),
+  }));
+  const sortLabel = PROFILE_INDEX_SORTS.find((option) => option.key === sort)?.label ?? '';
 
   return (
-    <div className="space-y-6">
-      <header className="relative profile-header-enter">
-        <div
-          className="absolute inset-0 blur-3xl -z-10 opacity-50"
-          style={{
-            background: 'linear-gradient(to right, color-mix(in srgb, var(--color-primary) 10%, transparent), color-mix(in srgb, var(--color-secondary) 10%, transparent))',
-          }}
-        />
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h2
-                className="text-3xl font-bold bg-clip-text text-transparent flex items-center gap-3"
-                style={{ backgroundImage: 'linear-gradient(to right, var(--color-primary), var(--color-secondary))' }}
-              >
-                <div
-                  className="p-2 rounded-xl shadow-lg"
-                  style={{
-                    background: 'linear-gradient(to bottom right, var(--color-primary), var(--color-secondary))',
-                    boxShadow: '0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)',
-                  }}
-                >
-                  <Users size={24} style={{ color: 'white' }} />
-                </div>
-                Profiles
-              </h2>
-              <p className="text-gray-400 mt-1">
-                {showHidden ? "Profiles you've hidden — unhide to restore" : 'Discover your most frequent collaborators'}
-              </p>
-            </div>
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="Search profiles..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-xl px-4 py-3 text-sm w-72 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all placeholder:text-gray-500"
-              />
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {PROFILE_TYPE_CONFIGS.map((type) => {
-              const Icon = type.icon;
-              const isActive = selectedTypes.includes(type.key);
-              const isOnlySelected = selectedTypes.length === 1 && selectedTypes[0] === type.key;
-              return (
-                <button
-                  key={type.key}
-                  onClick={() => toggleType(type.key)}
-                  onDoubleClick={() => setSelectedTypes([type.key])}
-                  className={`
-                    flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm
-                    transition-all duration-200
-                    ${isActive
-                      ? `bg-gradient-to-r ${type.gradient} text-white shadow-lg scale-105`
-                      : 'bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white border border-white/10 hover:border-white/20'}
-                    ${isOnlySelected ? 'ring-2 ring-white/30' : ''}
-                  `}
-                >
-                  <Icon size={16} />
-                  <span>{type.label}</span>
-                  {isActive && (
-                    <span className="bg-white/20 px-1.5 py-0.5 rounded text-[10px] font-bold">
-                      {profiles.filter((profile) => profile.type === type.key).length}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-            {selectedTypes.length !== PROFILE_TYPE_CONFIGS.length && (
-              <button
-                onClick={() => setSelectedTypes(allTypes)}
-                className="text-gray-400 hover:text-white text-sm underline underline-offset-2 transition-colors ml-2"
-              >
-                Show All
-              </button>
-            )}
-            <div className="ml-auto flex items-center gap-3">
-              <button
-                onClick={() => setShowHidden(!showHidden)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-all ${
-                  showHidden
-                    ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                    : 'bg-white/5 text-gray-400 hover:text-white border border-white/10 hover:border-white/20'
-                }`}
-              >
-                <EyeOff size={14} />
-                <span>Hidden</span>
-              </button>
-              <div className="text-sm text-gray-500">
-                {filteredProfiles.length} {showHidden ? 'hidden' : ''} profiles
-              </div>
-            </div>
-          </div>
+    <div className="pb-10">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 profile-header-enter">
+        <div>
+          <h1 className="text-[30px] font-extrabold leading-[38px] tracking-[-0.025em] text-white">
+            {showHidden ? 'Hidden profiles' : 'Profiles'}
+          </h1>
+          {showHidden && (
+            <p className="mt-1 text-sm text-gray-400">Hidden profiles stay out of the index. Unhide one to bring it back.</p>
+          )}
+        </div>
+        <div className="flex items-center gap-2.5">
+          <label className="profile-search">
+            <Search size={15} aria-hidden className="shrink-0" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={showHidden ? 'Search hidden profiles' : 'Search profiles'}
+              aria-label="Search profiles"
+              className="min-w-0 flex-1 border-0 bg-transparent text-sm text-white outline-none placeholder:text-gray-500"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => setShowHidden((current) => !current)}
+            aria-pressed={showHidden}
+            aria-label={showHidden ? 'Back to profiles' : 'Show hidden profiles'}
+            {...bindTooltip(<span>{showHidden ? 'Back to profiles' : 'Hidden profiles'}</span>, TOOLTIP)}
+            className={cn('profile-round-btn', showHidden && 'is-active')}
+          >
+            {showHidden ? <Eye size={16} /> : <EyeOff size={16} />}
+          </button>
         </div>
       </header>
 
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        {PROFILE_TYPE_CONFIGS.map((type) => {
+          const isActive = selectedTypes.includes(type.key);
+          const count = countsByType.get(type.key) ?? 0;
+          return (
+            <button
+              key={type.key}
+              type="button"
+              onClick={() => toggleType(type.key)}
+              onDoubleClick={() => setSelectedTypes([type.key])}
+              aria-pressed={isActive}
+              {...bindTooltip(<span>Double-click to show only {type.label}</span>, TOOLTIP)}
+              className={cn('profile-chip', isActive && 'is-active')}
+              style={isActive ? {
+                backgroundColor: `color-mix(in srgb, ${type.hex} 14%, transparent)`,
+                boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${type.hex} 42%, transparent)`,
+              } : undefined}
+            >
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: type.hex }} />
+              {type.label}
+              {isActive && <span className="text-xs font-semibold tabular-nums opacity-75">{count}</span>}
+            </button>
+          );
+        })}
+        {!allSelected && (
+          <button type="button" onClick={showAllTypes} className="px-2 text-sm text-gray-400 transition-colors hover:text-white">
+            Show all
+          </button>
+        )}
+        <button
+          ref={sortMenu.anchorRef}
+          type="button"
+          onClick={sortMenu.toggle}
+          aria-haspopup="menu"
+          aria-expanded={sortMenu.open}
+          className="ml-auto flex h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-[13.5px] font-medium text-gray-300 transition-colors hover:text-white"
+        >
+          <span className="text-gray-500">Sort</span>
+          {sortLabel}
+          <ChevronDown size={14} />
+        </button>
+        <ProfileMenu position={sortMenu.position} anchorRef={sortMenu.anchorRef} items={sortItems} onClose={sortMenu.close} />
+      </div>
+
       {filteredProfiles.length > 0 ? (
         <VirtualizedCardGrid
+          key={showHidden ? 'hidden' : 'visible'}
           items={filteredProfiles}
           getItemKey={getProfileKey}
-          columns={{ base: 1, sm: 2, lg: 3, xl: 4 }}
-          gap={16}
-          estimatedRowHeight={128}
-          className="pb-10"
+          columns={GRID_COLUMNS}
+          gap={20}
+          estimatedRowHeight={290}
+          className="mt-6"
           ariaLabel={showHidden ? 'Hidden profiles' : 'Profiles'}
           renderItem={(profile, index) => (
-            <div
-              className="profile-card-enter h-full"
-              style={{ animationDelay: `${Math.min(index * 50, 300)}ms` }}
-            >
+            <div className="profile-card-enter h-full" style={{ animationDelay: `${Math.min(index * 40, 280)}ms` }}>
               <ProfileCard
                 profile={profile}
-                onClick={showHidden ? () => undefined : onOpenProfile}
-                onAction={showHidden ? onUnhideProfile : onHideProfile}
-                actionLabel={showHidden ? 'Unhide Profile' : 'Hide Profile'}
-                ActionIcon={showHidden ? Eye : EyeOff}
+                onOpen={showHidden ? undefined : onOpenProfile}
+                menuItems={showHidden
+                  ? [{ key: 'unhide', label: 'Unhide profile', icon: Eye, tone: 'positive', onSelect: () => void onUnhideProfile(profile) }]
+                  : [{ key: 'hide', label: 'Hide profile', icon: EyeOff, tone: 'danger', onSelect: () => void onHideProfile(profile) }]}
               />
             </div>
           )}
         />
       ) : (
-        <div className="flex flex-col items-center justify-center py-20">
-          <div className="text-gray-500 text-center">
-            <Users size={48} className="mx-auto mb-4 opacity-30" />
-            <p className="text-lg">No profiles found matching criteria.</p>
+        <div className="flex flex-col items-center justify-center py-24 text-center text-gray-500">
+          <Users size={44} className="mb-4 opacity-30" />
+          <p className="text-lg">
+            {source.length === 0
+              ? (showHidden ? 'No hidden profiles.' : 'No profiles yet. A profile appears once three entries share a name.')
+              : 'No profiles match.'}
+          </p>
+          {source.length > 0 && (
             <button
-              onClick={() => setSelectedTypes(allTypes)}
+              type="button"
+              onClick={() => {
+                showAllTypes();
+                setSearchQuery('');
+              }}
               className="mt-4 text-primary hover:underline"
             >
-              Reset Filters
+              Clear filters
             </button>
-          </div>
+          )}
         </div>
       )}
     </div>

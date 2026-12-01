@@ -45,3 +45,22 @@ export const getContextInfo = (entry: MediaEntry | EntryCardSummary): MediaCardC
   }
   return items;
 };
+
+/**
+ * Drops a profile's own name from the bylines, for cards shown on that
+ * profile's page: "on PC" says nothing on PC's page. Other names in the same
+ * byline stay; a byline left empty goes.
+ */
+export const omitProfileFromContext = (
+  items: MediaCardContextItem[],
+  profile: { type: string; name: string } | undefined,
+): MediaCardContextItem[] => {
+  if (!profile) return items;
+  return items.flatMap((item) => {
+    if (item.profileType !== profile.type) return [item];
+    const names = item.value.split(",").map((name) => name.trim()).filter(Boolean);
+    const remaining = names.filter((name) => name !== profile.name);
+    if (remaining.length === names.length) return [item];
+    return remaining.length > 0 ? [{ ...item, value: remaining.join(", ") }] : [];
+  });
+};
