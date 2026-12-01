@@ -3249,6 +3249,7 @@ html[data-debug-outlines="true"] textarea {
 .profile-spot-grid span {
   position: absolute;
   top: -7px;
+  white-space: nowrap;
   font-size: 11px;
   line-height: 14px;
   color: #6b6b70;

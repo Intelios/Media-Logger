@@ -38,7 +38,8 @@ const CHART_HEIGHT = 172;
 const PLOT_LEFT = 6;
 const PLOT_TOP = 12;
 const PLOT_BOTTOM = 146;
-const GUTTER_RIGHT = 44;
+/** Room for the marker at the line's end. The ratings sit left of the chart, beside the poster. */
+const GUTTER_RIGHT = 14;
 /** Entries logged on the same day fan out by this much so each can be reached. */
 const SAME_DAY_SPREAD = 7;
 const MIN_TICK_GAP = 44;
@@ -261,8 +262,8 @@ function SpotChart({
       {width > 0 && (
         <>
           {scale.grid.map((value) => (
-            <div key={value} aria-hidden className="profile-spot-grid" style={{ top: yAt(value), right: GUTTER_RIGHT - 4 }}>
-              <span style={{ left: `calc(100% + 12px)` }}>{value.toFixed(1)}</span>
+            <div key={value} aria-hidden className="profile-spot-grid" style={{ top: yAt(value), right: GUTTER_RIGHT }}>
+              <span style={{ right: 'calc(100% + 12px)' }}>{value.toFixed(1)}</span>
             </div>
           ))}
           {ticks.map((tick) => (
