@@ -8,6 +8,7 @@ import { CoverImage } from '../CoverImage';
 import { useHoverTooltip } from '../HoverTooltip';
 import type { MediaAward } from '../MediaCard';
 import { VirtualizedCardGrid } from '../VirtualizedCardGrid';
+import { ScoreArc, riseStyle } from './profile-motion';
 
 // The profile's entries as one vertical list, grouped under their year. Each
 // row hangs off a rail whose node takes the entry's score colour. Year headers
@@ -23,14 +24,18 @@ const TOOLTIP = { width: 'content', className: 'rounded-lg px-3 py-1.5 whitespac
 
 const yearOf = (entry: MediaEntry) => entry.completion_date?.slice(0, 4) || 'Undated';
 const getRowKey = (row: TimelineRow) => (row.kind === 'year' ? `year:${row.year}` : `entry:${row.entry.id}`);
+/** The first screen of rows rises in one after another; rows scrolled to later just rise. */
+const enterDelay = (index: number) => (index < 12 ? index * 35 : 0);
 
 function TimelineEntry({
   row,
+  index,
   awards,
   latest,
   onOpen,
 }: {
   row: Extract<TimelineRow, { kind: 'entry' }>;
+  index: number;
   awards: MediaAward[] | undefined;
   latest: boolean;
   onOpen: (entry: MediaEntry) => void;
@@ -44,7 +49,7 @@ function TimelineEntry({
   const extraAwards = (awards?.length ?? 0) - 1;
 
   return (
-    <div className="relative pl-11">
+    <div className="profile-rise relative pl-11" style={riseStyle(enterDelay(index))}>
       <span
         aria-hidden
         className="profile-tl-rail"
@@ -91,20 +96,17 @@ function TimelineEntry({
           {latest && <span className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary">Latest</span>}
           <span className="whitespace-nowrap text-[13px] font-medium text-gray-300">{formatDate(entry.completion_date) || 'No date'}</span>
         </div>
-        <div
-          role="img"
-          aria-label={scored ? `Score ${score} out of 10` : 'Not scored'}
-          className="h-[38px] w-[38px] shrink-0 rounded-full p-[3px]"
-          style={{
-            background: scored
-              ? `conic-gradient(${getRatingHex(score)} 0 ${score * 10}%, rgba(255, 255, 255, 0.16) ${score * 10}% 100%)`
-              : 'rgba(255, 255, 255, 0.12)',
-          }}
-        >
-          <div className={cn('flex h-full w-full items-center justify-center rounded-full bg-[#1a1a1c] text-sm font-extrabold tabular-nums', scored ? 'text-white' : 'text-gray-500')}>
-            {scored ? Math.round(score) : '–'}
+        {scored ? (
+          <ScoreArc score={score} size={38} delay={enterDelay(index) + 120} className="rounded-full">
+            <span role="img" aria-label={`Score ${score} out of 10`} className="absolute inset-[3px] flex items-center justify-center rounded-full bg-[#1a1a1c] text-sm font-extrabold tabular-nums text-white">
+              {Math.round(score)}
+            </span>
+          </ScoreArc>
+        ) : (
+          <div role="img" aria-label="Not scored" className="h-[38px] w-[38px] shrink-0 rounded-full bg-white/[0.12] p-[3px]">
+            <div className="flex h-full w-full items-center justify-center rounded-full bg-[#1a1a1c] text-sm font-extrabold text-gray-500">–</div>
           </div>
-        </div>
+        )}
       </button>
     </div>
   );
@@ -145,14 +147,14 @@ export function ProfileTimeline({
       gap={ROW_GAP}
       estimatedRowHeight={88}
       ariaLabel={ariaLabel}
-      renderItem={(row) =>
+      renderItem={(row, index) =>
         row.kind === 'year' ? (
-          <h3 className={cn('profile-tl-year', !row.first && 'pt-5')}>
+          <h3 className={cn('profile-tl-year profile-rise', !row.first && 'pt-5')} style={riseStyle(enterDelay(index))}>
             {row.year}
             <span aria-hidden className="profile-tl-year-rule" />
           </h3>
         ) : (
-          <TimelineEntry row={row} awards={awardsMap.get(row.entry.id)} latest={row.entry.id === latestId} onOpen={onOpen} />
+          <TimelineEntry row={row} index={index} awards={awardsMap.get(row.entry.id)} latest={row.entry.id === latestId} onOpen={onOpen} />
         )
       }
     />

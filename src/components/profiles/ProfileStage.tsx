@@ -2,7 +2,6 @@ import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { Activity, Camera, ChevronLeft, MoreHorizontal, Trophy } from 'lucide-react';
 import type { MediaEntry } from '../../lib/db';
 import { formatDate } from '../../lib/dates';
-import { getRatingHex } from '../../lib/media-config';
 import type { ProfileSummary } from '../../lib/profiles-logic';
 import { cn } from '../../lib/utils_ui';
 import { CoverImage } from '../CoverImage';
@@ -10,6 +9,7 @@ import { useHoverTooltip } from '../HoverTooltip';
 import { ProfileMenu, useMenuAnchor, type ProfileMenuItem } from './ProfileCards';
 import { getTypeConfig } from './profile-config';
 import { profilePhotoStyle, type ProfileArt } from './profile-art';
+import { CountUp, ScoreArc, riseStyle } from './profile-motion';
 import type { ProfileAwardYearGroup } from './useProfilesPageData';
 
 export type ProfileAwardItem = ProfileAwardYearGroup['awards'][number];
@@ -97,7 +97,7 @@ export function ProfileEmblem({
 
 // ── Award pills ──────────────────────────────────────────────────────────────
 
-function AwardPill({ award, onOpen }: { award: ProfileAwardItem; onOpen: (entry: MediaEntry) => void }) {
+function AwardPill({ award, delay, onOpen }: { award: ProfileAwardItem; delay: number; onOpen: (entry: MediaEntry) => void }) {
   const { bindTooltip } = useHoverTooltip();
   const credit = award.creditedPerson ? ` · ${award.creditedPerson}` : '';
   return (
@@ -106,7 +106,8 @@ function AwardPill({ award, onOpen }: { award: ProfileAwardItem; onOpen: (entry:
       onClick={() => onOpen(award.entry)}
       aria-label={`${award.categoryName} ${award.year}, ${award.entry.name}`}
       {...bindTooltip(<span>{award.entry.name}{credit} · {award.year}</span>, TOOLTIP)}
-      className="profile-award-pill"
+      className="profile-award-pill profile-pop"
+      style={riseStyle(delay)}
     >
       <CoverImage
         path={award.entry.image_url}
@@ -187,14 +188,8 @@ export function ProfileStage({
   const averageBody = (
     <>
       <span className="flex items-center gap-[9px]">
-        <span
-          aria-hidden
-          className="h-[21px] w-[21px] rounded-full p-[3px]"
-          style={{ background: `conic-gradient(${getRatingHex(average)} 0 ${average * 10}%, rgba(255, 255, 255, 0.2) ${average * 10}% 100%)` }}
-        >
-          <span className="block h-full w-full rounded-full bg-[#17181b]" />
-        </span>
-        <span className="profile-stat-value">{average.toFixed(1)}</span>
+        <ScoreArc score={average} size={21} delay={320} />
+        <span className="profile-stat-value"><CountUp value={average} decimals={1} /></span>
         {profile.track_avg_history && <Activity size={14} className="text-yellow-400/70" />}
       </span>
       <span className="profile-stat-label">Average</span>
@@ -242,7 +237,7 @@ export function ProfileStage({
       <ProfileMenu position={optionsMenu.position} anchorRef={optionsMenu.anchorRef} items={menuItems} onClose={optionsMenu.close} />
 
       <div className="relative z-10 flex flex-col items-center px-24 pb-7 pt-[26px] text-center">
-        <div className="relative">
+        <div className="profile-emblem-in relative">
           <ProfileEmblem profile={profile} art={art} size="stage" />
           <button
             ref={imageMenu.anchorRef}
@@ -257,13 +252,13 @@ export function ProfileStage({
           <ProfileMenu position={imageMenu.position} anchorRef={imageMenu.anchorRef} items={imageItems} onClose={imageMenu.close} />
         </div>
 
-        <div className="mt-[18px] flex items-center gap-2 text-xs font-bold uppercase tracking-[0.22em]" style={{ color: typeConfig.hex }}>
+        <div className="profile-rise mt-[18px] flex items-center gap-2 text-xs font-bold uppercase tracking-[0.22em]" style={{ color: typeConfig.hex, ...riseStyle(140) }}>
           <TypeIcon size={15} />
           {typeConfig.label}
         </div>
-        <h1 className="profile-stage-name">{profile.name}</h1>
+        <h1 className="profile-stage-name profile-rise" style={riseStyle(190)}>{profile.name}</h1>
         {dates && (
-          <p className="mt-1.5 text-[13px] text-gray-400">
+          <p className="profile-rise mt-1.5 text-[13px] text-gray-400" style={riseStyle(240)}>
             First logged <span className="text-gray-200">{formatDate(dates.first)}</span>
             {dates.latest !== dates.first && (
               <> · Latest <span className="text-gray-200">{formatDate(dates.latest)}</span></>
@@ -271,9 +266,9 @@ export function ProfileStage({
           </p>
         )}
 
-        <div className="mt-4 flex items-center">
+        <div className="profile-rise mt-4 flex items-center" style={riseStyle(290)}>
           <div className="profile-stat">
-            <span className="profile-stat-value">{profile.count}</span>
+            <span className="profile-stat-value"><CountUp value={profile.count} /></span>
             <span className="profile-stat-label">{profile.count === 1 ? 'Entry' : 'Entries'}</span>
           </div>
           {average > 0 && (
@@ -304,7 +299,7 @@ export function ProfileStage({
                 {...bindTooltip(<span>All awards</span>, TOOLTIP)}
                 className="profile-stat is-button"
               >
-                <span className="profile-stat-value">{awards.length}</span>
+                <span className="profile-stat-value"><CountUp value={awards.length} /></span>
                 <span className="profile-stat-label">{awards.length === 1 ? 'Award' : 'Awards'}</span>
               </button>
             </>
@@ -314,10 +309,20 @@ export function ProfileStage({
         {pills.length > 0 && (
           <div className="mt-[18px] flex max-w-full flex-wrap items-center justify-center gap-2.5">
             {pills.map((award, index) => (
-              <AwardPill key={`${award.year}:${award.entry.id}:${award.categoryName}:${index}`} award={award} onOpen={onOpenEntry} />
+              <AwardPill
+                key={`${award.year}:${award.entry.id}:${award.categoryName}:${index}`}
+                award={award}
+                delay={360 + index * 60}
+                onOpen={onOpenEntry}
+              />
             ))}
             {overflow > 0 && (
-              <button type="button" onClick={onOpenAwards} className="profile-award-pill is-more">
+              <button
+                type="button"
+                onClick={onOpenAwards}
+                className="profile-award-pill profile-pop is-more"
+                style={riseStyle(360 + pills.length * 60)}
+              >
                 +{overflow} more
               </button>
             )}

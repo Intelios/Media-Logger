@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Activity, ArrowDownUp, ChevronDown, ChevronLeft, Clock, Crop, ImagePlus, LayoutGrid, MoreHorizontal } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { MediaEntry } from '../../lib/db';
 import { castsCardLight } from '../../lib/card-light';
@@ -17,6 +18,7 @@ import { ProfileEmblem, ProfileStage } from './ProfileStage';
 import { ProfileTimeline } from './ProfileTimeline';
 import { getTypeConfig, type ProfileSortOrder } from './profile-config';
 import { useProfileArt } from './profile-art';
+import { SELECTION_SPRING } from './profile-motion';
 import type { ProfileAwardYearGroup } from './useProfilesPageData';
 
 type ViewMode = 'collection' | 'timeline';
@@ -26,6 +28,9 @@ const COLLECTION_COLUMNS = { base: 2, md: 3, lg: 4, xl: 5, '2xl': 6 } as const;
 /** The index card's art shape, which the framing previews. */
 const PROFILE_FRAME = { width: 472, height: 250 };
 const SORT_LABEL: Record<ProfileSortOrder, string> = { newest: 'Newest first', oldest: 'Oldest first' };
+/** The pinned bar's height, plus breathing room, when a switch scrolls to the new view. */
+const BAR_CLEARANCE = 64 + 16;
+const VIEW_ORDER: ViewMode[] = ['collection', 'timeline'];
 
 interface ProfileDetailViewProps {
   profile: ProfileSummary;
@@ -89,6 +94,7 @@ function ViewSwitch({
   compact?: boolean;
   onChange: (mode: ViewMode) => void;
 }) {
+  const reduceMotion = useReducedMotion();
   const options = [
     { key: 'collection', label: 'Collection', icon: LayoutGrid, count },
     { key: 'timeline', label: 'Timeline', icon: Clock, count: null },
@@ -107,9 +113,21 @@ function ViewSwitch({
             onClick={() => onChange(option.key)}
             className={cn('profile-seg', active && 'is-active')}
           >
-            <Icon size={compact ? 14 : 15} />
-            {option.label}
-            {option.count != null && <span className="profile-seg-count">{option.count}</span>}
+            {active && (
+              // One highlight per switch (the toolbar's and the pinned bar's),
+              // so each slides on its own.
+              <motion.span
+                layoutId={compact ? 'profile-view-active-bar' : 'profile-view-active'}
+                className="profile-seg-highlight"
+                transition={reduceMotion ? { duration: 0 } : SELECTION_SPRING}
+                aria-hidden
+              />
+            )}
+            <span className="relative flex items-center gap-[inherit]">
+              <Icon size={compact ? 14 : 15} />
+              {option.label}
+              {option.count != null && <span className="profile-seg-count">{option.count}</span>}
+            </span>
           </button>
         );
       })}
@@ -136,6 +154,10 @@ export function ProfileDetailView({
   onSetAvgHistoryTracking,
 }: ProfileDetailViewProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('collection');
+  /** Which side the new view slides in from; none on first open. */
+  const [viewEnter, setViewEnter] = useState<'next' | 'prev' | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
   const [framingOpen, setFramingOpen] = useState(false);
   const [awardsOpen, setAwardsOpen] = useState(false);
   const [avgHistoryOpen, setAvgHistoryOpen] = useState(false);
@@ -170,6 +192,20 @@ export function ProfileDetailView({
     observer.observe(target);
     return () => observer.disconnect();
   }, [scrollContainer]);
+
+  const changeView = (next: ViewMode) => {
+    if (next === viewMode) return;
+    setViewEnter(VIEW_ORDER.indexOf(next) > VIEW_ORDER.indexOf(viewMode) ? 'next' : 'prev');
+    setViewMode(next);
+    // Switching from the pinned bar lands at the top of the new view rather
+    // than somewhere in the middle of a list that's a different length.
+    const root = scrollContainer?.getScrollElement();
+    const content = contentRef.current;
+    if (barVisible && root && content) {
+      const top = content.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - BAR_CLEARANCE;
+      root.scrollTo({ top, behavior: reduceMotion ? 'auto' : 'smooth' });
+    }
+  };
 
   const handlePickImage = async () => {
     try {
@@ -247,7 +283,7 @@ export function ProfileDetailView({
                 </span>
               </div>
             </div>
-            <ViewSwitch mode={viewMode} count={profile.count} compact onChange={setViewMode} />
+            <ViewSwitch mode={viewMode} count={profile.count} compact onChange={changeView} />
             <div className="relative flex items-center justify-end gap-1">
               <MenuButton items={sortItems} label="Sort" className="profile-sort-btn">
                 {SORT_LABEL[sortOrder]}
@@ -275,7 +311,7 @@ export function ProfileDetailView({
         />
 
         <div ref={toolbarRef} className="relative mx-6 mt-2 flex h-11 items-center justify-center">
-          <ViewSwitch mode={viewMode} count={profile.count} onChange={setViewMode} />
+          <ViewSwitch mode={viewMode} count={profile.count} onChange={changeView} />
           <div className="absolute right-0">
             <MenuButton items={sortItems} label="Sort" className="profile-sort-btn">
               {SORT_LABEL[sortOrder]}
@@ -284,7 +320,8 @@ export function ProfileDetailView({
           </div>
         </div>
 
-        <div className="px-6 pb-10 pt-5">
+        <div ref={contentRef} className="px-6 pb-10 pt-5">
+          <div key={viewMode} className={cn(viewEnter && `profile-view-in-${viewEnter}`)}>
           {viewMode === 'collection' ? (
             <VirtualizedCardGrid
               items={collectionEntries}
@@ -318,6 +355,7 @@ export function ProfileDetailView({
               onOpen={onEntryClick}
             />
           ) : null}
+          </div>
         </div>
       </div>
 
