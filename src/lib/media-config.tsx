@@ -137,6 +137,22 @@ export const getTypeAccentClass = (type: string | null) => {
   return "text-gray-300";
 };
 
+// The same light tones as getTypeAccentClass, as hex, for surfaces that need
+// the colour in CSS (tints and rings mixed from it) rather than as a class.
+export const getTypeAccentHex = (type: string | null) => {
+  const normalizedType = (type || "").toLowerCase();
+  if (normalizedType.includes("album")) return "#34d399";
+  if (normalizedType.includes("game")) return "#c084fc";
+  if (normalizedType.includes("anime")) return "#f472b6";
+  if (normalizedType.includes("k-drama")) return "#2dd4bf";
+  if (normalizedType.includes("movie")) return "#60a5fa";
+  if (normalizedType.includes("show")) return "#22d3ee";
+  if (normalizedType.includes("book")) return "#fbbf24";
+  if (normalizedType.includes("jav") || normalizedType.includes("hentai")) return "#fb7185";
+  if (normalizedType.includes("visual novel")) return "#818cf8";
+  return "#d1d5db";
+};
+
 export interface ReplayTerm {
   label: string;
   plural: string;

@@ -1,11 +1,18 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { X, Upload, Save, Sparkles, Image as ImageIcon, CalendarClock, Search } from "lucide-react";
+import { Bookmark, CalendarDays, CalendarClock, Play, Search, Upload, X } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { cn } from "../lib/utils_ui";
-import { getVisibleEntryTypeOptions } from "../lib/media-config";
+import {
+  getEntryTypeIcon,
+  getTypeAccentHex,
+  getVisibleEntryTypeOptions,
+  parseGenres,
+} from "../lib/media-config";
 import { useEscapeToClose } from "../lib/useEscapeToClose";
 import { useFocusTrap } from "../lib/useFocusTrap";
+import { useCoverPalette } from "../lib/cover-palette";
+import { getDaysUntil } from "../lib/dates";
 import type { BacklogItem } from "../lib/db";
 import {
   cancelCoverImport,
@@ -25,10 +32,27 @@ interface BacklogFormProps {
   initialData?: BacklogItem | null;
 }
 
+/** Glow behind a cover with no palette (a freshly picked file, or no palette yet). */
+const FALLBACK_GLOW = "rgba(255, 255, 255, 0.28)";
+
+/** Adds comma-separated genres to a list, skipping blanks and repeats. */
+const mergeGenres = (current: string[], text: string): string[] => {
+  const next = [...current];
+  for (const genre of parseGenres(text)) {
+    if (!next.some((existing) => existing.toLowerCase() === genre.toLowerCase())) next.push(genre);
+  }
+  return next;
+};
+
+// Add or edit a backlog item. The cover leads: a poster-sized slot on the
+// left shows the art (or the type and title until there is some), and the
+// fields sit beside it. Where the item goes is chosen with the page's own
+// section names, Up next or Coming, rather than a separate unreleased flag.
 export function BacklogForm({ isOpen, onClose, onSave, initialData }: BacklogFormProps) {
   const [name, setName] = useState("");
   const [entryType, setEntryType] = useState("Movie");
-  const [genre, setGenre] = useState("");
+  const [genres, setGenres] = useState<string[]>([]);
+  const [genreDraft, setGenreDraft] = useState("");
   const [isUnreleased, setIsUnreleased] = useState(false);
   const [releaseDate, setReleaseDate] = useState("");
   const [previewImage, setPreviewImage] = useState("");
@@ -40,13 +64,18 @@ export function BacklogForm({ isOpen, onClose, onSave, initialData }: BacklogFor
   useEscapeToClose(isOpen, onClose);
   useFocusTrap(isOpen, modalRef);
 
+  // Only a saved cover has a palette. A newly picked one falls back to a
+  // neutral glow until it is saved.
+  const palette = useCoverPalette(previewImage ? null : existingImageUrl);
+
   useEffect(() => {
     if (isOpen) {
       stagedCoverRef.current = null;
+      setGenreDraft("");
       if (initialData) {
         setName(initialData.name);
         setEntryType(initialData.entry_type);
-        setGenre(initialData.genre || "");
+        setGenres(parseGenres(initialData.genre));
         setIsUnreleased(initialData.status === 'unreleased');
         setReleaseDate(initialData.release_date || "");
         setExistingImageUrl(initialData.image_url);
@@ -54,7 +83,7 @@ export function BacklogForm({ isOpen, onClose, onSave, initialData }: BacklogFor
       } else {
         setName("");
         setEntryType("Movie");
-        setGenre("");
+        setGenres([]);
         setIsUnreleased(false);
         setReleaseDate("");
         setPreviewImage("");
@@ -107,6 +136,36 @@ export function BacklogForm({ isOpen, onClose, onSave, initialData }: BacklogFor
     if (previous) void cancelCoverImport(previous.token);
   };
 
+  // Genres are typed as chips: a comma or Enter turns the text into a chip,
+  // and Backspace in an empty box takes the last one back off.
+  const commitGenreDraft = () => {
+    if (!genreDraft.trim()) return;
+    setGenres((current) => mergeGenres(current, genreDraft));
+    setGenreDraft("");
+  };
+
+  const handleGenreChange = (value: string) => {
+    if (value.includes(",")) {
+      const cut = value.lastIndexOf(",");
+      setGenres((current) => mergeGenres(current, value.slice(0, cut)));
+      setGenreDraft(value.slice(cut + 1).trimStart());
+    } else {
+      setGenreDraft(value);
+    }
+  };
+
+  const handleGenreKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && genreDraft.trim()) {
+      // Only swallow Enter when there is a chip to make; on an empty box it
+      // submits the form as usual.
+      event.preventDefault();
+      commitGenreDraft();
+    } else if (event.key === "Backspace" && genreDraft === "" && genres.length > 0) {
+      event.preventDefault();
+      setGenres((current) => current.slice(0, -1));
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -121,10 +180,13 @@ export function BacklogForm({ isOpen, onClose, onSave, initialData }: BacklogFor
         finalImageUrl = committed.imagePath;
       }
 
+      // Text still in the genre box counts, even if it never became a chip.
+      const finalGenres = mergeGenres(genres, genreDraft);
+
       await onSave({
         name: name.trim(),
         entry_type: entryType,
-        genre: genre.trim() || null,
+        genre: finalGenres.length > 0 ? finalGenres.join(", ") : null,
         image_url: finalImageUrl,
         release_date: isUnreleased ? (releaseDate || null) : null,
         is_unreleased: isUnreleased,
@@ -142,194 +204,218 @@ export function BacklogForm({ isOpen, onClose, onSave, initialData }: BacklogFor
   if (!isOpen) return null;
 
   const coverSearchAvailability = getCoverSearchAvailability(entryType);
+  const canSearchCovers = coverSearchAvailability === "ready" || coverSearchAvailability === "needs-key";
+  const hasCover = Boolean(previewImage || existingImageUrl);
+  const TypeIcon = getEntryTypeIcon(entryType);
+  const typeHex = getTypeAccentHex(entryType);
+  const canSave = Boolean(name.trim()) && !isSaving;
+
+  // Editing an in-progress item: the first option keeps it in progress
+  // (handleAddSave only changes status when the unreleased choice changes).
+  const inProgress = initialData?.status === "in_progress";
+  const FirstIcon = inProgress ? Play : Bookmark;
+  const firstLabel = inProgress ? "In progress" : "Up next";
+
+  const daysUntilRelease = isUnreleased && releaseDate ? getDaysUntil(releaseDate) : null;
+  const countdown =
+    daysUntilRelease === null ? null : daysUntilRelease < 0 ? "Out" : daysUntilRelease === 0 ? "Today" : String(daysUntilRelease);
 
   // Portalled to <body> so a parent's `space-y-*` margin can't offset the
   // fixed overlay — see the note in EntryForm.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md">
+    <div className="bf-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md">
       <div
         ref={modalRef}
-        className="w-full max-w-md rounded-2xl border border-white/10 shadow-2xl overflow-hidden"
-        style={{ backgroundColor: "var(--color-surface)" }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={initialData ? `Edit ${initialData.name}` : "Add to Backlog"}
+        className="bf-modal grid max-h-[calc(100vh-48px)] w-[780px] max-w-[calc(100vw-48px)] grid-cols-[236px_minmax(0,1fr)] gap-[30px] overflow-y-auto rounded-[26px] p-7"
       >
-        {/* Header */}
-        <div
-          className="flex items-center justify-between px-6 py-4 border-b border-white/10"
-          style={{
-            background: `linear-gradient(to right, color-mix(in srgb, var(--color-primary) 12%, transparent), color-mix(in srgb, var(--color-secondary) 8%, transparent))`,
-          }}
-        >
-          <div className="flex items-center gap-3">
+        {/* Cover */}
+        <div>
+          {hasCover ? (
             <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg"
-              style={{
-                background: `linear-gradient(to bottom right, var(--color-primary), var(--color-secondary))`,
-                boxShadow: `0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)`,
-              }}
+              className="bf-cover"
+              style={{ "--bf-glow": palette?.accent ?? FALLBACK_GLOW } as CSSProperties}
             >
-              <Sparkles size={18} className="text-white" />
+              {previewImage ? (
+                <img src={previewImage} alt="Cover" className="h-full w-full object-cover" />
+              ) : (
+                <CoverImage
+                  path={existingImageUrl}
+                  alt="Cover"
+                  variant="card"
+                  priority="high"
+                  sizes="236px"
+                  containerClassName="h-full w-full"
+                  imageClassName="h-full w-full object-cover"
+                />
+              )}
+              <div className="absolute inset-x-2.5 bottom-2.5 flex gap-1.5">
+                {canSearchCovers && (
+                  <button type="button" className="bf-cover-btn flex-1" onClick={() => setIsCoverSearchOpen(true)}>
+                    <Search size={13} strokeWidth={2.4} />
+                    Search
+                  </button>
+                )}
+                <button type="button" className="bf-cover-btn flex-1" onClick={handleImagePick}>
+                  <Upload size={13} strokeWidth={2.4} />
+                  Replace
+                </button>
+              </div>
             </div>
-            <h2 className="text-lg font-bold text-white">
-              {initialData ? "Edit Backlog Item" : "Add to Backlog"}
-            </h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/10 transition-colors"
-          >
-            <X size={18} className="text-gray-400" />
-          </button>
+          ) : (
+            <div className="bf-slot" style={{ "--bf-type": typeHex } as CSSProperties}>
+              <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                <TypeIcon size={44} strokeWidth={1.6} className="bf-slot-icon" />
+                <span className="line-clamp-4 max-w-[180px] text-center text-[15px] font-bold leading-5 text-white/75">
+                  {name.trim() || entryType}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {canSearchCovers && (
+                  <button type="button" className="bf-slot-btn bf-slot-btn-primary" onClick={() => setIsCoverSearchOpen(true)}>
+                    <Search size={13} strokeWidth={2.4} />
+                    Search cover art
+                  </button>
+                )}
+                <button type="button" className="bf-slot-btn" onClick={handleImagePick}>
+                  <Upload size={13} strokeWidth={2.4} />
+                  Choose a file
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {/* Title */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1.5">Title</label>
+        <form onSubmit={handleSubmit} className="flex min-w-0 flex-col">
+          <div className="flex items-center justify-between">
+            <span className="bf-label">{initialData ? "Edit" : "Add to Backlog"}</span>
+            <button type="button" onClick={onClose} aria-label="Close" className="bf-close">
+              <X size={15} strokeWidth={2.4} />
+            </button>
+          </div>
+
+          <label className="mt-2.5 block">
+            <span className="sr-only">Title</span>
             <input
               type="text"
               value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="What do you want to watch, play, or read?"
-              className="w-full px-4 py-2.5 rounded-xl border border-white/10 bg-black/30 text-white placeholder-gray-500 themed-field focus:outline-none transition-colors"
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Title"
+              className="bf-title"
               autoFocus
             />
-          </div>
+          </label>
 
-          {/* Type */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1.5">Type</label>
-            <div className="flex flex-wrap gap-1.5">
-              {getVisibleEntryTypeOptions().map(t => (
-                <button
-                  key={t.value}
-                  type="button"
-                  onClick={() => setEntryType(t.value)}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all",
-                    "border",
-                    entryType === t.value
-                      ? "themed-chip-active"
-                      : "bg-white/5 text-gray-400 border-white/5 hover:bg-white/10 hover:text-gray-300"
-                  )}
-                >
-                  {t.icon}
-                  <span>{t.value}</span>
-                </button>
-              ))}
+          <div className="mt-5">
+            <div className="bf-label">Type</div>
+            <div role="radiogroup" aria-label="Type" className="mt-2.5 grid grid-cols-4 gap-1.5">
+              {getVisibleEntryTypeOptions().map((option) => {
+                const Icon = getEntryTypeIcon(option.value);
+                const selected = entryType === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setEntryType(option.value)}
+                    className={cn("bf-type", selected && "is-on")}
+                    style={{ "--bf-type": getTypeAccentHex(option.value) } as CSSProperties}
+                  >
+                    <Icon size={16} className="shrink-0" />
+                    <span className="truncate">{option.value}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Genre */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1.5">Genre</label>
-            <input
-              type="text"
-              value={genre}
-              onChange={e => setGenre(e.target.value)}
-              placeholder="Action, RPG, Drama... (comma-separated)"
-              className="w-full px-4 py-2.5 rounded-xl border border-white/10 bg-black/30 text-white placeholder-gray-500 themed-field focus:outline-none transition-colors"
-            />
+          <div className="mt-5">
+            <div className="bf-label" id="bf-genres-label">Genres</div>
+            <div className="bf-genres mt-2.5" onClick={(event) => event.currentTarget.querySelector("input")?.focus()}>
+              {genres.map((genre) => (
+                <span key={genre} className="bf-chip">
+                  {genre}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${genre}`}
+                    onClick={() => setGenres((current) => current.filter((value) => value !== genre))}
+                  >
+                    <X size={11} strokeWidth={2.8} />
+                  </button>
+                </span>
+              ))}
+              <input
+                type="text"
+                aria-labelledby="bf-genres-label"
+                value={genreDraft}
+                onChange={(e) => handleGenreChange(e.target.value)}
+                onKeyDown={handleGenreKeyDown}
+                onBlur={commitGenreDraft}
+                placeholder={genres.length > 0 ? "Add a genre" : "Add genres, separated by commas"}
+                className="min-w-[120px] flex-1 bg-transparent px-1 py-1 text-[13px] text-white placeholder-gray-500 outline-none"
+              />
+            </div>
           </div>
 
-          {/* Unreleased toggle + optional release date */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setIsUnreleased(v => !v)}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
-                isUnreleased
-                  ? "bg-sky-500/20 text-sky-400 border-sky-500/40"
-                  : "bg-white/5 text-gray-400 border-white/5 hover:bg-white/10 hover:text-gray-300"
-              )}
-            >
-              <CalendarClock size={14} />
-              <span>Not released yet</span>
-            </button>
+          <div className="mt-5">
+            <div className="bf-label">Goes in</div>
+            <div role="radiogroup" aria-label="Section" className="mt-2.5 flex gap-2">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!isUnreleased}
+                onClick={() => setIsUnreleased(false)}
+                className={cn("bf-section", !isUnreleased && "is-on")}
+              >
+                <FirstIcon size={16} strokeWidth={2.2} fill={inProgress ? "currentColor" : "none"} />
+                {firstLabel}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isUnreleased}
+                onClick={() => setIsUnreleased(true)}
+                className={cn("bf-section bf-section-soon", isUnreleased && "is-on")}
+              >
+                <CalendarClock size={16} strokeWidth={2.2} />
+                Coming
+              </button>
+            </div>
             {isUnreleased && (
-              <div className="mt-3">
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Release Date <span className="text-gray-500">(optional)</span>
+              <div className="bf-release">
+                <CalendarDays size={15} strokeWidth={2.2} className="shrink-0 text-sky-300" />
+                <label className="flex-1">
+                  <span className="sr-only">Release date (optional)</span>
+                  <input
+                    type="date"
+                    value={releaseDate}
+                    onChange={(e) => setReleaseDate(e.target.value)}
+                    className="bf-date"
+                  />
                 </label>
-                <input
-                  type="date"
-                  value={releaseDate}
-                  onChange={e => setReleaseDate(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl border border-white/10 bg-black/30 text-white focus:outline-none focus:border-sky-500/50 focus:ring-1 focus:ring-sky-500/30 transition-colors"
-                />
+                {countdown ? (
+                  <span className="flex items-baseline gap-1 pr-2">
+                    <span className="font-serif text-[26px] leading-none text-sky-100">{countdown}</span>
+                    {daysUntilRelease !== null && daysUntilRelease > 0 && (
+                      <span className="text-xs text-sky-300">{daysUntilRelease === 1 ? "day" : "days"}</span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="pr-2 text-xs text-gray-500">No date yet</span>
+                )}
               </div>
             )}
           </div>
 
-          {/* Image */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1.5">Cover Image</label>
-            <div className="flex items-center gap-4">
-              {previewImage || existingImageUrl ? (
-                <div className="relative w-16 h-24 rounded-lg overflow-hidden border border-white/10 shadow-lg">
-                  {previewImage ? (
-                    <img src={previewImage} alt="Cover" className="w-full h-full object-cover" />
-                  ) : (
-                    <CoverImage
-                      path={existingImageUrl}
-                      alt="Cover"
-                      variant="small"
-                      priority="high"
-                      sizes="64px"
-                      containerClassName="h-full w-full"
-                      imageClassName="h-full w-full object-cover"
-                    />
-                  )}
-                </div>
-              ) : (
-                <div className="w-16 h-24 rounded-lg border border-dashed border-white/20 flex items-center justify-center"
-                  style={{ backgroundColor: "var(--color-background)" }}
-                >
-                  <ImageIcon size={20} className="text-gray-600" />
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={handleImagePick}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-gray-300 hover:bg-white/10 hover:text-white transition-colors"
-              >
-                <Upload size={14} />
-                <span>{previewImage || existingImageUrl ? "Change Image" : "Choose Image"}</span>
-              </button>
-            </div>
-            {(coverSearchAvailability === "ready" || coverSearchAvailability === "needs-key") && (
-              <button
-                type="button"
-                onClick={() => setIsCoverSearchOpen(true)}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary/10 border border-primary/25 text-primary text-sm font-medium hover:bg-primary/20 transition-all"
-              >
-                <Search size={14} />
-                <span>Search Cover Art</span>
-              </button>
-            )}
-          </div>
-
-          {/* Actions */}
-          <div className="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
-            >
+          <div className="mt-auto flex justify-end gap-2 pt-6">
+            <button type="button" onClick={onClose} className="bf-ghost">
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={!name.trim() || isSaving}
-              className={cn(
-                "flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all",
-                name.trim() && !isSaving
-                  ? "themed-cta text-white hover:scale-[1.02] active:scale-[0.98]"
-                  : "bg-gray-700 text-gray-500 cursor-not-allowed"
-              )}
-            >
-              <Save size={14} />
-              <span>{isSaving ? "Saving..." : initialData ? "Update" : "Add to Backlog"}</span>
+            <button type="submit" disabled={!canSave} className="bf-submit">
+              {isSaving ? "Saving…" : initialData ? "Save" : "Add to Backlog"}
             </button>
           </div>
         </form>
