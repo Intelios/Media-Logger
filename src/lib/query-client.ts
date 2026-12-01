@@ -3,7 +3,7 @@ import {
   type InvalidateQueryFilters,
   type QueryKey,
 } from "@tanstack/react-query";
-import { onEntriesMutated } from "./db/events";
+import { onBacklogMutated, onEntriesMutated } from "./db/events";
 import { isAdultMediaEnabled } from "./settings";
 
 export const LOCAL_QUERY_GC_TIME_MS = 10 * 60 * 1000;
@@ -32,6 +32,10 @@ export const mediaQueryKeys = {
   reviewNote: (entryId: number) => ["media-logger", "review", ...mediaQueryKeys.scope(), "note", entryId] as const,
   scope: () => [getDatabaseGenerationKey(), isAdultMediaEnabled() ? "adult:on" : "adult:off"] as const,
   entriesForYear: (year: string) => ["media-logger", "entries", ...mediaQueryKeys.scope(), "year", year] as const,
+  // The sidebar's per-year counts and Backlog count. Under `entries` and
+  // `backlog` so the same mutations that refresh those pages refresh these.
+  yearEntryCounts: () => ["media-logger", "entries", ...mediaQueryKeys.scope(), "year-counts"] as const,
+  backlogInProgressCount: () => ["media-logger", "backlog", ...mediaQueryKeys.scope(), "in-progress-count"] as const,
   search: (filters: object, page: number) => ["media-logger", "entries", ...mediaQueryKeys.scope(), "search", filters, page] as const,
 };
 
@@ -117,10 +121,16 @@ export function connectQueryInvalidationBridge(): () => void {
       // Review's per-year rows ride on `stats`, but its cross-year totals,
       // year covers and note lookups are not covered by any other namespace.
       invalidateMediaQueries(mediaQueryKeys.review),
+      // A restore or reconnect swaps the backlog along with the entries.
+      invalidateMediaQueries(mediaQueryKeys.backlog),
     ]);
+  });
+  const disconnectBacklog = onBacklogMutated(() => {
+    void invalidateMediaQueries(mediaQueryKeys.backlog);
   });
   return () => {
     window.removeEventListener(QUERY_INVALIDATION_EVENT, handleInvalidation);
     disconnectEntries();
+    disconnectBacklog();
   };
 }

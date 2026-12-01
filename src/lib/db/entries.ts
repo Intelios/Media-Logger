@@ -231,6 +231,21 @@ export async function getAllReferencedCoverPaths(): Promise<string[]> {
  * Settings confirmation dialog to tell the user how many entries will be
  * hidden (not deleted) when they turn the setting off.
  */
+/**
+ * How many entries each year holds, for the sidebar's year rail. One grouped
+ * row per year; hidden adult entries are left out of the count when the
+ * setting is off, matching what each Year View shows.
+ */
+export async function getYearEntryCounts(): Promise<{ year: number; total: number }[]> {
+  const db = await connect();
+  return db.select<{ year: number; total: number }[]>(
+    `SELECT year_completed AS year, COUNT(*) AS total
+     FROM entries
+     WHERE year_completed IS NOT NULL${adultExclusionSql()}
+     GROUP BY year_completed`
+  );
+}
+
 export async function countAdultEntries(): Promise<number> {
   const db = await connect();
   const list = ADULT_ENTRY_TYPES.map((t) => `'${t.replace(/'/g, "''")}'`).join(', ');

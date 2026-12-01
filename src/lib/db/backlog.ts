@@ -1,6 +1,7 @@
 import { connect } from './connection';
 import { invoke } from '@tauri-apps/api/core';
-import { filterHiddenEntries } from './shared';
+import { adultExclusionSql, filterHiddenEntries } from './shared';
+import { notifyBacklogMutated } from './events';
 import type { BacklogItem } from './types';
 
 export async function getAllBacklogItems(): Promise<BacklogItem[]> {
@@ -9,6 +10,15 @@ export async function getAllBacklogItems(): Promise<BacklogItem[]> {
     "SELECT * FROM backlog_items ORDER BY CASE status WHEN 'in_progress' THEN 0 ELSE 1 END, sort_order ASC, id DESC"
   );
   return filterHiddenEntries(rows);
+}
+
+/** How many backlog items are in progress, for the sidebar's Backlog count. */
+export async function getInProgressBacklogCount(): Promise<number> {
+  const db = await connect();
+  const result = await db.select<{ count: number }[]>(
+    `SELECT COUNT(*) AS count FROM backlog_items WHERE status = 'in_progress'${adultExclusionSql()}`
+  );
+  return result[0]?.count ?? 0;
 }
 
 export async function addBacklogItem(item: Omit<BacklogItem, 'id'>): Promise<number> {
@@ -21,6 +31,7 @@ export async function addBacklogItem(item: Omit<BacklogItem, 'id'>): Promise<num
     `INSERT INTO backlog_items (${keys.join(",")}) VALUES (${placeholders})`,
     values
   );
+  notifyBacklogMutated();
   return result.lastInsertId;
 }
 
@@ -44,6 +55,7 @@ export async function updateBacklogItem(item: BacklogItem): Promise<void> {
     `UPDATE backlog_items SET ${setString} WHERE id = $${values.length + 1}`,
     [...values, id]
   );
+  notifyBacklogMutated();
 }
 
 export async function updateBacklogStatus(id: number, status: BacklogItem['status']): Promise<void> {
@@ -56,8 +68,10 @@ export async function updateBacklogStatus(id: number, status: BacklogItem['statu
     "UPDATE backlog_items SET status = $1, sort_order = $2, in_progress_since = $3 WHERE id = $4",
     [status, nextSortOrder, inProgressSince, id]
   );
+  notifyBacklogMutated();
 }
 
+// Reordering within a status changes no counts, so it announces nothing.
 export async function updateBacklogItemOrder(status: BacklogItem['status'], ids: number[]): Promise<void> {
   const db = await connect();
   await invoke('database_reorder_backlog_items', {
@@ -70,4 +84,5 @@ export async function updateBacklogItemOrder(status: BacklogItem['status'], ids:
 export async function deleteBacklogItem(id: number): Promise<void> {
   const db = await connect();
   await db.execute("DELETE FROM backlog_items WHERE id = $1", [id]);
+  notifyBacklogMutated();
 }

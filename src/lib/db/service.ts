@@ -8,6 +8,7 @@ import {
   getAllReferencedImagePaths,
   getAllReferencedCoverPaths,
   countAdultEntries,
+  getYearEntryCounts,
   searchEntriesPaged,
   searchEntries,
   getEntriesByYear,
@@ -28,6 +29,7 @@ import {
 } from './distinct-values';
 import {
   getAllBacklogItems,
+  getInProgressBacklogCount,
   addBacklogItem,
   getNextBacklogSortOrder,
   updateBacklogItem,
@@ -80,6 +82,7 @@ export const dbService = {
   getAllReferencedImagePaths: timed('query', 'entries:image-paths', getAllReferencedImagePaths),
   getAllReferencedCoverPaths: timed('query', 'entries:cover-paths', getAllReferencedCoverPaths),
   countAdultEntries: timed('query', 'entries:adult-count', countAdultEntries),
+  getYearEntryCounts: timed('query', 'entries:year-counts', getYearEntryCounts),
   searchEntriesPaged: timed('query', 'entries:search-page', searchEntriesPaged),
   searchEntries: timed('query', 'entries:search-legacy', searchEntries),
   getEntriesByYear: timed('query', 'entries:year-detail', getEntriesByYear),
@@ -96,6 +99,7 @@ export const dbService = {
   getAutocompleteOptions: timed('query', 'entries:autocomplete', getAutocompleteOptions),
   invalidateAutocompleteCache,
   getAllBacklogItems: timed('query', 'backlog:all', getAllBacklogItems),
+  getInProgressBacklogCount: timed('query', 'backlog:in-progress-count', getInProgressBacklogCount),
   addBacklogItem: timed('mutation', 'backlog:add', addBacklogItem),
   getNextBacklogSortOrder: timed('query', 'backlog:next-order', getNextBacklogSortOrder),
   updateBacklogItem: timed('mutation', 'backlog:update', updateBacklogItem),

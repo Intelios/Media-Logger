@@ -74,7 +74,8 @@ html.animations-paused :is(
   .animate-bounce,
   .spin,
   .review-kenburns,
-  .home-marquee-drift
+  .home-marquee-drift,
+  .sb-year-ping
 ) {
   animation-play-state: paused !important;
 }
@@ -3091,6 +3092,689 @@ html[data-debug-outlines="true"] textarea {
 
 .spin {
   animation: spin 1s linear infinite;
+}
+
+/* ===== SIDEBAR ===== */
+
+/* The column the pane floats in. Its width animates on collapse and the pane
+   follows; the column clips the pane's page-tint shadow (below) to itself. */
+.sb {
+  --sb-accent-light: color-mix(in srgb, var(--color-primary), #fff 38%);
+  --sb-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: relative;
+  flex: none;
+  width: 244px;
+  height: 100%;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.82);
+  transition: width 0.3s var(--sb-ease);
+}
+
+.sb--compact {
+  width: 66px;
+}
+
+/* macOS: the gutter above the pane is part of the window's drag region.
+   Collapsed, the pane drops below the traffic lights and the whole strip
+   they sit on drags the window. */
+.sb-drag {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 8px;
+}
+
+.sb--compact .sb-drag {
+  height: 46px;
+}
+
+/* The pane paints nothing itself, so the native glass shows straight through
+   it. The page's tint is painted AROUND it by a huge spread shadow, which
+   follows the rounded corners exactly and meets the main area's own tint
+   layer edge to edge, over both the opaque and the Clear glass styles. */
+.sb-pane {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  width: 236px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px 10px;
+  border-radius: 18px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 0 100vmax var(--color-background);
+  transition:
+    width 0.3s var(--sb-ease),
+    top 0.3s var(--sb-ease),
+    border-radius 0.3s var(--sb-ease),
+    padding 0.3s var(--sb-ease);
+}
+
+.sb--compact .sb-pane {
+  width: 58px;
+  padding: 8px 0;
+  border-radius: 29px;
+}
+
+.sb--mac.sb--compact .sb-pane {
+  top: 46px;
+}
+
+/* Only while the width animates: the incoming layout is wider than the pane
+   for a moment, and must not spill over the page. */
+.sb-pane.is-resizing {
+  overflow: hidden;
+}
+
+.sb-pane-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  animation: sb-body-in 0.26s ease-out 0.06s both;
+}
+
+@keyframes sb-body-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Top band: Settings (and Debug in dev builds) beside the collapse toggle.
+   34px tall from the pane's top edge puts its centre on the traffic lights'. */
+.sb-band {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 34px;
+  margin-right: -4px;
+}
+
+.sb--compact .sb-band {
+  flex-direction: column-reverse;
+  height: auto;
+  margin: 0 12px 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sb-band-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.6);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sb-band-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+
+.sb-band-btn.is-active {
+  background: rgba(var(--color-primary-rgb), 0.28);
+  color: var(--sb-accent-light);
+}
+
+.sb--compact .sb-band-btn {
+  width: 40px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.sb-band-alert {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+.sb-band-btn:focus-visible,
+.sb-link:focus-visible,
+.sb-year:focus-visible,
+.sb-section-head:focus-visible {
+  outline: 2px solid var(--sb-accent-light);
+  outline-offset: -2px;
+}
+
+.sb-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -10px;
+  padding: 10px 10px 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.sb--compact .sb-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 2px 0 6px;
+}
+
+/* Links: Home and the Library pages */
+.sb-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.8);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sb-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.sb-link.is-active {
+  color: #fff;
+  font-weight: 600;
+}
+
+.sb-link.is-active:hover {
+  background: transparent;
+}
+
+/* Slides between pages (framer layoutId). */
+.sb-link-highlight {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(var(--color-primary-rgb), 0.3) 0%, rgba(var(--color-primary-rgb), 0.07) 100%);
+  box-shadow: inset 0 0 0 1px rgba(var(--color-primary-rgb), 0.16);
+  pointer-events: none;
+}
+
+.sb-link-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+  color: rgba(255, 255, 255, 0.6);
+  transition: color 0.15s ease, transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.sb-link:hover .sb-link-icon {
+  color: #fff;
+  transform: scale(1.1);
+}
+
+.sb-link.is-active .sb-link-icon {
+  color: var(--sb-accent-light);
+}
+
+.sb-link-label {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-kbd {
+  position: relative;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.42);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.sb-link:hover .sb-kbd {
+  opacity: 1;
+}
+
+/* Backlog's in-progress count: quiet amber, never a block of its own. */
+.sb-progress {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-progress-dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.sb--compact .sb-link {
+  justify-content: center;
+  width: 40px;
+  height: 34px;
+  padding: 0;
+}
+
+.sb--compact .sb-link-highlight {
+  background: rgba(var(--color-primary-rgb), 0.3);
+  box-shadow: none;
+}
+
+/* Sections: sentence-case titles; the chevron shows on hover or when folded. */
+.sb-section {
+  margin-top: 14px;
+}
+
+.sb-section-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 24px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: left;
+  transition: color 0.15s ease;
+}
+
+.sb-section-head:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sb-section-chevron {
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.2s ease;
+}
+
+.sb-section-head:hover .sb-section-chevron,
+.sb-section-head:focus-visible .sb-section-chevron,
+.sb-section-chevron.is-collapsed {
+  opacity: 1;
+}
+
+.sb-section-chevron.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+.sb-section-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.22s ease, opacity 0.18s ease;
+}
+
+.sb-section-body.is-collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.sb-section-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+}
+
+.sb-section-body.is-collapsed .sb-section-inner {
+  overflow: hidden;
+}
+
+.sb--compact .sb-section {
+  position: relative;
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+.sb--compact .sb-section::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 13px;
+  right: 13px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sb--compact .sb-section-inner {
+  align-items: center;
+  gap: 2px;
+}
+
+/* Years: the lit rail. Oldest first; the gaps between this year and the year
+   on screen light up in the accent, one after another from this year out.
+   Each gap is its own segment so the hollow nodes need no fill. */
+.sb-years {
+  --sb-row: 34px;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb--compact .sb-years {
+  --sb-row: 28px;
+  width: 46px;
+}
+
+.sb-year-item {
+  position: relative;
+}
+
+.sb-year {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--sb-row);
+  padding: 0 10px 0 34px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.76);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.sb-year:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+.sb-year.is-now {
+  color: #fff;
+}
+
+.sb-year.is-selected {
+  color: #fff;
+  font-weight: 700;
+  background: linear-gradient(90deg, rgba(var(--color-primary-rgb), 0.26) 0%, rgba(var(--color-primary-rgb), 0.05) 100%);
+}
+
+.sb-year-slot {
+  position: absolute;
+  top: calc(50% - 6px);
+  left: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+}
+
+.sb-year-node {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.28);
+  transition:
+    width 0.3s ease,
+    height 0.3s ease,
+    background-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.sb-year:hover .sb-year-node {
+  transform: scale(1.3);
+}
+
+.sb-year.is-on-path .sb-year-node {
+  box-shadow: inset 0 0 0 2px rgba(var(--color-primary-rgb), 0.8);
+}
+
+.sb-year.is-now .sb-year-node {
+  width: 12px;
+  height: 12px;
+  background: radial-gradient(circle, var(--color-primary) 0 2.5px, transparent 3px);
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+.sb-year.is-selected .sb-year-node {
+  width: 12px;
+  height: 12px;
+  background: var(--color-primary);
+  box-shadow:
+    0 0 0 3px rgba(var(--color-primary-rgb), 0.22),
+    0 0 12px rgba(var(--color-primary-rgb), 0.85);
+}
+
+/* This year announces itself a few times when it appears, then rests. */
+.sb-year-ping {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+  opacity: 0;
+  animation: sb-year-ping 2.6s cubic-bezier(0.2, 0.6, 0.4, 1) 0.5s 3;
+}
+
+@keyframes sb-year-ping {
+  0% { transform: scale(1); opacity: 0.75; }
+  70%, 100% { transform: scale(2.4); opacity: 0; }
+}
+
+.sb-year-label {
+  position: relative;
+}
+
+.sb-year-count {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.46);
+}
+
+.sb-year.is-selected .sb-year-count {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.sb-year-seg {
+  position: absolute;
+  top: calc(var(--sb-row) / 2 + 7px);
+  left: 17px;
+  width: 2px;
+  height: calc(var(--sb-row) - 14px);
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+  transition: background-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.sb-year-seg.is-lit {
+  background: var(--color-primary);
+  box-shadow: 0 0 8px rgba(var(--color-primary-rgb), 0.7);
+  transition-delay: var(--sb-seg-delay, 0ms);
+}
+
+.sb--compact .sb-year {
+  padding: 0 0 0 20px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sb--compact .sb-year-slot {
+  left: 4px;
+}
+
+.sb--compact .sb-year-seg {
+  left: 9px;
+}
+
+/* Add Entry, "Spotlight": a dark capsule in a rim of the theme accent. The
+   rim is brightest where the pointer is (Sidebar.tsx writes its spot into
+   --sb-mx / --sb-my) and a pool of accent follows it across the face. The
+   registered properties let the light glide rather than jump, and drift back
+   to the top-left when the pointer leaves. Nothing moves on its own. */
+@property --sb-mx {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 18%;
+}
+
+@property --sb-my {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+
+.sb-foot {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  padding-top: 10px;
+}
+
+.sb-add {
+  --sb-mx: 18%;
+  --sb-my: 0%;
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 46px;
+  padding: 1.5px;
+  border-radius: 23px;
+  color: #fff;
+  cursor: pointer;
+  background: radial-gradient(
+    120px 70px at var(--sb-mx) var(--sb-my),
+    color-mix(in srgb, var(--color-primary), #fff 50%) 0%,
+    var(--color-primary) 32%,
+    color-mix(in srgb, var(--color-primary) 28%, #3a3842) 78%
+  );
+  box-shadow: 0 8px 22px rgba(var(--color-primary-rgb), 0.22);
+  transition:
+    --sb-mx 0.4s cubic-bezier(0.2, 0.8, 0.3, 1),
+    --sb-my 0.4s cubic-bezier(0.2, 0.8, 0.3, 1),
+    box-shadow 0.35s ease,
+    transform 0.15s ease;
+}
+
+.sb-add:hover {
+  box-shadow: 0 10px 30px rgba(var(--color-primary-rgb), 0.44);
+}
+
+.sb-add:active {
+  transform: scale(0.98);
+}
+
+.sb-add:focus-visible {
+  outline: 2px solid var(--sb-accent-light);
+  outline-offset: 3px;
+}
+
+.sb-add-face {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 5.5px;
+  border-radius: 22px;
+  background:
+    radial-gradient(140px 80px at var(--sb-mx) var(--sb-my), rgba(var(--color-primary-rgb), 0.3), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--color-primary) 7%, #28272d) 0%, color-mix(in srgb, var(--color-primary) 4%, #19181d) 100%);
+}
+
+.sb-add-disc {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-primary), #fff 18%), color-mix(in srgb, var(--color-primary), #000 14%));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 14px rgba(var(--color-primary-rgb), 0.55);
+  transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.sb-add:hover .sb-add-disc {
+  transform: rotate(90deg);
+}
+
+.sb-add-label {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.sb-add-kbd {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.sb-add.is-compact {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.sb-add.is-compact .sb-add-face {
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb,
+  .sb-pane,
+  .sb-section-body,
+  .sb-year-node,
+  .sb-year-seg {
+    transition: none;
+  }
+
+  .sb-pane-body,
+  .sb-year-ping {
+    animation: none;
+  }
+
+  .sb-add {
+    transition: box-shadow 0.35s ease;
+  }
+
+  .sb-add-disc {
+    transition: none;
+  }
+
+  .sb-add:hover .sb-add-disc,
+  .sb-year:hover .sb-year-node,
+  .sb-link:hover .sb-link-icon {
+    transform: none;
+  }
 }
 
 /* ===== HOME (Marquee) ===== */
