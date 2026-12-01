@@ -1,11 +1,14 @@
-import { useMemo, type CSSProperties, type ReactNode } from 'react';
-import { Activity, Camera, ChevronLeft, MoreHorizontal, Trophy } from 'lucide-react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Camera, ChevronDown, ChevronLeft, MoreHorizontal, Trophy } from 'lucide-react';
+import { useCoverPalette } from '../../lib/cover-palette';
 import type { MediaEntry } from '../../lib/db';
 import { formatDate } from '../../lib/dates';
 import type { ProfileSummary } from '../../lib/profiles-logic';
 import { cn } from '../../lib/utils_ui';
 import { CoverImage } from '../CoverImage';
 import { useHoverTooltip } from '../HoverTooltip';
+import { ProfileAvgSpotlight } from './ProfileAvgSpotlight';
 import { ProfileMenu, useMenuAnchor, type ProfileMenuItem } from './ProfileCards';
 import { getTypeConfig } from './profile-config';
 import { profilePhotoStyle, type ProfileArt } from './profile-art';
@@ -19,6 +22,7 @@ const WALL_TILES = 24;
 /** Past this many awards the last pill becomes "+N more". */
 const MAX_AWARD_PILLS = 5;
 const TOOLTIP = { width: 'content', className: 'rounded-lg px-3 py-1.5 whitespace-nowrap' } as const;
+const UNFOLD_EASE = [0.16, 1, 0.3, 1] as const;
 
 // ── Emblem ───────────────────────────────────────────────────────────────────
 
@@ -130,12 +134,16 @@ interface ProfileStageProps {
   art: ProfileArt;
   /** Every entry of the profile, oldest first. */
   entries: MediaEntry[];
+  /** Every entry of the profile, for AVG history. */
+  historyEntries: MediaEntry[];
+  /** AVG history is unfolded inside the stage. */
+  historyOpen: boolean;
   awards: ProfileAwardItem[];
   menuItems: ProfileMenuItem[];
   imageItems: ProfileMenuItem[];
   onBack: () => void;
   onAddImage: () => void;
-  onOpenAvgHistory: () => void;
+  onToggleHistory: () => void;
   onOpenAwards: () => void;
   onOpenEntry: (entry: MediaEntry) => void;
 }
@@ -144,16 +152,22 @@ export function ProfileStage({
   profile,
   art,
   entries,
+  historyEntries,
+  historyOpen,
   awards,
   menuItems,
   imageItems,
   onBack,
   onAddImage,
-  onOpenAvgHistory,
+  onToggleHistory,
   onOpenAwards,
   onOpenEntry,
 }: ProfileStageProps) {
   const { bindTooltip } = useHoverTooltip();
+  const reduceMotion = useReducedMotion();
+  /** The entry in AVG history's spotlight; its art lights the stage while history is open. */
+  const [spotEntry, setSpotEntry] = useState<MediaEntry | null>(null);
+  const spotPalette = useCoverPalette(historyOpen ? spotEntry?.image_url : null);
   const optionsMenu = useMenuAnchor();
   const imageMenu = useMenuAnchor();
   const typeConfig = getTypeConfig(profile.type);
@@ -190,14 +204,16 @@ export function ProfileStage({
       <span className="flex items-center gap-[9px]">
         <ScoreArc score={average} size={21} delay={320} />
         <span className="profile-stat-value"><CountUp value={average} decimals={1} /></span>
-        {profile.track_avg_history && <Activity size={14} className="text-yellow-400/70" />}
       </span>
-      <span className="profile-stat-label">Average</span>
+      <span className="profile-stat-label flex items-center gap-1">
+        Average
+        {profile.track_avg_history && <ChevronDown size={13} strokeWidth={2.6} className="profile-stat-chevron" />}
+      </span>
     </>
   );
 
   return (
-    <section aria-label={profile.name} className="profile-stage" style={stageStyle}>
+    <section aria-label={profile.name} className={cn('profile-stage', historyOpen && 'is-history')} style={stageStyle}>
       {wall.length > 0 && (
         <div aria-hidden className="profile-stage-wall">
           {wall.map((path, index) => (
@@ -213,6 +229,29 @@ export function ProfileStage({
           ))}
         </div>
       )}
+      <AnimatePresence initial={false}>
+        {historyOpen && spotEntry?.image_url && (
+          <motion.div
+            key={spotEntry.id}
+            aria-hidden
+            className="profile-spot-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.6, ease: 'easeOut' }}
+          >
+            <CoverImage
+              path={spotEntry.image_url}
+              variant="hero"
+              alt=""
+              showSkeleton={false}
+              containerClassName="absolute inset-0"
+              imageClassName="h-full w-full object-cover"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div aria-hidden className="profile-spot-tint" style={{ '--spot-shadow': spotPalette?.shadow ?? '#121212' } as CSSProperties} />
       <div aria-hidden className="profile-stage-dim" />
       <div aria-hidden className="profile-stage-wash" />
       <div aria-hidden className="profile-stage-cone" />
@@ -237,7 +276,7 @@ export function ProfileStage({
       <ProfileMenu position={optionsMenu.position} anchorRef={optionsMenu.anchorRef} items={menuItems} onClose={optionsMenu.close} />
 
       <div className="relative z-10 flex flex-col items-center px-24 pb-7 pt-[26px] text-center">
-        <div className="profile-emblem-in relative">
+        <div className="profile-emblem-in profile-emblem-slot relative">
           <ProfileEmblem profile={profile} art={art} size="stage" />
           <button
             ref={imageMenu.anchorRef}
@@ -258,12 +297,16 @@ export function ProfileStage({
         </div>
         <h1 className="profile-stage-name profile-rise" style={riseStyle(190)}>{profile.name}</h1>
         {dates && (
-          <p className="profile-rise mt-1.5 text-[13px] text-gray-400" style={riseStyle(240)}>
-            First logged <span className="text-gray-200">{formatDate(dates.first)}</span>
-            {dates.latest !== dates.first && (
-              <> · Latest <span className="text-gray-200">{formatDate(dates.latest)}</span></>
-            )}
-          </p>
+          <div className="profile-collapse">
+            <div>
+              <p className="profile-rise pt-1.5 text-[13px] text-gray-400" style={riseStyle(240)}>
+                First logged <span className="text-gray-200">{formatDate(dates.first)}</span>
+                {dates.latest !== dates.first && (
+                  <> · Latest <span className="text-gray-200">{formatDate(dates.latest)}</span></>
+                )}
+              </p>
+            </div>
+          </div>
         )}
 
         <div className="profile-rise mt-4 flex items-center" style={riseStyle(290)}>
@@ -277,10 +320,11 @@ export function ProfileStage({
               {profile.track_avg_history ? (
                 <button
                   type="button"
-                  onClick={onOpenAvgHistory}
-                  aria-label={`Average ${average.toFixed(1)} out of 10. Open AVG history`}
-                  {...bindTooltip(<span>AVG history</span>, TOOLTIP)}
-                  className="profile-stat is-button"
+                  onClick={onToggleHistory}
+                  aria-expanded={historyOpen}
+                  aria-label={`Average ${average.toFixed(1)} out of 10. ${historyOpen ? 'Hide' : 'Show'} AVG history`}
+                  {...bindTooltip(<span>{historyOpen ? 'Hide AVG history' : 'AVG history'}</span>, TOOLTIP)}
+                  className={cn('profile-stat is-button', historyOpen && 'is-open')}
                 >
                   {averageBody}
                 </button>
@@ -305,6 +349,25 @@ export function ProfileStage({
             </>
           )}
         </div>
+
+        <AnimatePresence initial={false}>
+          {historyOpen && (
+            <motion.div
+              key="avg-history"
+              className="profile-spot-wrap"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={
+                reduceMotion
+                  ? { duration: 0 }
+                  : { height: { duration: 0.55, ease: UNFOLD_EASE }, opacity: { duration: 0.35, ease: 'easeOut' } }
+              }
+            >
+              <ProfileAvgSpotlight profile={profile} entries={historyEntries} onSpotChange={setSpotEntry} onOpenEntry={onOpenEntry} />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {pills.length > 0 && (
           <div className="mt-[18px] flex max-w-full flex-wrap items-center justify-center gap-2.5">

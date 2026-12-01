@@ -8,7 +8,6 @@ import { getRatingHex } from '../../lib/media-config';
 import type { CropData, ProfileSummary } from '../../lib/profiles-logic';
 import { useOptionalMainScrollContainer } from '../../lib/scroll-container';
 import { cn } from '../../lib/utils_ui';
-import { AvgHistoryModal } from '../AvgHistoryModal';
 import { CoverFramingDialog } from '../CoverFramingDialog';
 import { MediaCard, type MediaAward } from '../MediaCard';
 import { VirtualizedCardGrid } from '../VirtualizedCardGrid';
@@ -222,6 +221,7 @@ export function ProfileDetailView({
   const handleToggleAvgTracking = async () => {
     setAvgTrackingBusy(true);
     try {
+      if (profile.track_avg_history) setAvgHistoryOpen(false);
       await onSetAvgHistoryTracking(profile, !profile.track_avg_history);
     } finally {
       setAvgTrackingBusy(false);
@@ -300,12 +300,14 @@ export function ProfileDetailView({
           profile={profile}
           art={art}
           entries={timelineEntries}
+          historyEntries={allEntries}
+          historyOpen={avgHistoryOpen && Boolean(profile.track_avg_history)}
           awards={awards}
           menuItems={optionItems}
           imageItems={imageItems}
           onBack={onBack}
           onAddImage={() => void handlePickImage()}
-          onOpenAvgHistory={() => setAvgHistoryOpen(true)}
+          onToggleHistory={() => setAvgHistoryOpen((open) => !open)}
           onOpenAwards={() => setAwardsOpen(true)}
           onOpenEntry={onEntryClick}
         />
@@ -359,12 +361,6 @@ export function ProfileDetailView({
         </div>
       </div>
 
-      <AvgHistoryModal
-        isOpen={avgHistoryOpen}
-        profile={profile}
-        entries={allEntries}
-        onClose={() => setAvgHistoryOpen(false)}
-      />
       {awardsOpen && (
         <ProfileAwardsDialog
           name={profile.name}

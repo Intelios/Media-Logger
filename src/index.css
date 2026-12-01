@@ -3014,7 +3014,7 @@ html[data-debug-outlines="true"] textarea {
 }
 
 .profile-stat.is-button {
-  transition: background-color 0.2s;
+  transition: background-color 0.2s, box-shadow 0.3s;
 }
 
 .profile-stat.is-button:hover {
@@ -3041,6 +3041,270 @@ html[data-debug-outlines="true"] textarea {
   width: 1px;
   height: 38px;
   background: rgba(255, 255, 255, 0.16);
+}
+
+/* AVG history unfolds inside the stage. The cover wall gives way to the art of
+   the entry in the spotlight, the emblem steps back and the dates fold away. */
+.profile-stage-wall,
+.profile-stage-floor {
+  transition: opacity 0.6s ease;
+}
+
+.profile-stage.is-history .profile-stage-wall,
+.profile-stage.is-history .profile-stage-floor {
+  opacity: 0;
+}
+
+.profile-spot-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 34%, transparent 92%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 34%, transparent 92%);
+}
+
+.profile-spot-backdrop > * {
+  opacity: 0.6;
+}
+
+.profile-spot-tint {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--spot-shadow, #121212) 55%, transparent);
+  opacity: 0;
+  transition: opacity 0.6s ease, background-color 0.6s ease;
+}
+
+.profile-stage.is-history .profile-spot-tint {
+  opacity: 1;
+}
+
+.profile-emblem-slot {
+  transform-origin: 50% 0;
+  transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1), margin-bottom 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.profile-stage.is-history .profile-emblem-slot {
+  transform: scale(0.62);
+  margin-bottom: -50px;
+}
+
+.profile-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+}
+
+.profile-collapse > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.profile-stage.is-history .profile-collapse {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.profile-stat.is-open {
+  background: color-mix(in srgb, var(--art-light, #e6ecf7) 13%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--art-light, #e6ecf7) 42%, transparent),
+    0 0 24px color-mix(in srgb, var(--art-light, #e6ecf7) 20%, transparent);
+}
+
+.profile-stat-chevron {
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.profile-stat.is-open .profile-stat-chevron {
+  transform: rotate(180deg);
+}
+
+/* The column keeps clear of the corner buttons; history uses the stage's width. */
+.profile-spot-wrap {
+  align-self: stretch;
+  margin: 0 -72px;
+  overflow: hidden;
+}
+
+.profile-spot {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 36px;
+  padding: 30px 8px 8px;
+  text-align: left;
+}
+
+.profile-spot-empty {
+  padding: 28px 0 4px;
+  font-size: 14px;
+  color: #a1a1a6;
+}
+
+.profile-spot-poster {
+  position: relative;
+  width: 240px;
+  height: 360px;
+  border-radius: 18px;
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.profile-spot-poster:hover {
+  transform: translateY(-4px);
+}
+
+.profile-spot-poster:focus-visible,
+.profile-spot-chart:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 70%, transparent);
+  outline-offset: 4px;
+}
+
+.profile-spot-head {
+  position: relative;
+  height: 132px;
+}
+
+.profile-spot-copy {
+  position: absolute;
+  inset: 0 160px 0 0;
+}
+
+.profile-spot-date {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.profile-spot-title {
+  margin-top: 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 34px;
+  line-height: 38px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #fff;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+}
+
+.profile-spot-sentence {
+  margin-top: 8px;
+  font-size: 15px;
+  color: #d1d1d6;
+}
+
+.profile-spot-delta {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  transition: color 0.3s ease;
+}
+
+.profile-spot-delta-value {
+  font-size: 46px;
+  line-height: 48px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 24px color-mix(in srgb, currentColor 40%, transparent);
+}
+
+.profile-spot-delta-span {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-spot-caption {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12.5px;
+  color: #8e8e93;
+}
+
+.profile-spot-chart {
+  position: relative;
+  margin-top: 14px;
+  border-radius: 12px;
+  outline: none;
+}
+
+.profile-spot-grid {
+  position: absolute;
+  left: 6px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.profile-spot-grid span {
+  position: absolute;
+  top: -7px;
+  font-size: 11px;
+  line-height: 14px;
+  color: #6b6b70;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-spot-tick {
+  position: absolute;
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  color: #6b6b70;
+  white-space: nowrap;
+}
+
+.profile-spot-line {
+  stroke: #f5f2ea;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px rgba(255, 240, 210, 0.45));
+}
+
+.profile-spot-dot {
+  stroke: rgba(12, 12, 14, 0.92);
+  stroke-width: 2;
+}
+
+/* The marker glides after the pointer; the spotlight above waits for it to settle. */
+.profile-spot-beam {
+  position: absolute;
+  left: 0;
+  width: 2px;
+  border-radius: 1px;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, var(--beam) 40%, color-mix(in srgb, var(--beam) 15%, transparent));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--beam) 55%, transparent);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.profile-spot-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: var(--beam);
+  box-shadow:
+    0 0 0 3px rgba(14, 12, 10, 0.95),
+    0 0 0 5px color-mix(in srgb, var(--beam) 45%, transparent),
+    0 0 20px var(--beam);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.3s;
 }
 
 .profile-award-pill {
@@ -3349,6 +3613,12 @@ html[data-debug-outlines="true"] textarea {
   }
 }
 
+@keyframes profile-line-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+
 @keyframes profile-view-in-next {
   from {
     opacity: 0;
@@ -3379,6 +3649,19 @@ html[data-debug-outlines="true"] textarea {
   animation: profile-arc-fill 0.9s cubic-bezier(0.16, 1, 0.3, 1) var(--arc-delay, 0ms) backwards;
 }
 
+/* AVG history's line draws in when it opens and when the range changes. */
+.profile-spot-line {
+  animation: profile-line-draw 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.15s backwards;
+}
+
+.profile-spot-area {
+  animation: profile-fade-in 0.8s ease 0.35s backwards;
+}
+
+.profile-spot-dot {
+  animation: profile-fade-in 0.5s ease 0.5s backwards;
+}
+
 /* A view switch slides the new view in from the side it sits on. Horizontal
    only, so the virtualized grids' vertical measurements are untouched. */
 .profile-view-in-next {
@@ -3400,7 +3683,10 @@ html[data-debug-outlines="true"] textarea {
   .profile-stage-wall,
   .profile-stage-cone,
   .profile-stage-wash,
-  .profile-stage-floor {
+  .profile-stage-floor,
+  .profile-spot-line,
+  .profile-spot-area,
+  .profile-spot-dot {
     animation: none;
   }
 }
@@ -3413,7 +3699,17 @@ html[data-debug-outlines="true"] textarea {
   .profile-art-slices,
   .profile-award-pill,
   .profile-emblem-camera,
-  .profile-bar {
+  .profile-bar,
+  .profile-stage-wall,
+  .profile-stage-floor,
+  .profile-spot-tint,
+  .profile-emblem-slot,
+  .profile-collapse,
+  .profile-stat-chevron,
+  .profile-spot-poster,
+  .profile-spot-delta,
+  .profile-spot-beam,
+  .profile-spot-mark {
     transition: none;
   }
 
@@ -3423,6 +3719,7 @@ html[data-debug-outlines="true"] textarea {
   .profile-card:hover .profile-art-photo,
   .profile-award-pill:hover,
   .profile-emblem-camera:hover,
+  .profile-spot-poster:hover,
   .profile-bar {
     transform: none;
   }
