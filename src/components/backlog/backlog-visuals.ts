@@ -1,59 +1,33 @@
-import type { BacklogDensity } from "../../lib/backlog/density";
-
-// Shared visual vocabulary for the Backlog shelf.
+// Shared measurements and colours for the Backlog page.
 //
-// The page is a bookcase: media types are spine colours, and every shelf shares
-// one set of measurements so a plank, a row of spines and the label rail beneath
-// it all line up. Changing a metric here changes it everywhere — do not hardcode
-// these numbers in components.
+// The page shows covers only, in three sections:
+// - In progress: large covers.
+// - Coming: sized by how soon each one releases.
+// - Up next: one equal grid. Every queued cover is the same size on purpose,
+//   so the queue never favours one title over another. Don't size these by
+//   rank.
 
-/** Every shelf item is this tall, so a plank always lands on the same line. */
-export const ITEM_HEIGHT = 196;
+/** An in-progress cover. */
+export const IN_PROGRESS_WIDTH = 176;
 
-/** How far a spine or case lifts out of the shelf on hover. */
-export const HOVER_LIFT = 16;
+/** Every Up next cover. */
+export const QUEUE_WIDTH = 130;
 
-/** A queued spine. Narrow enough that ~28 fit a shelf at typical window widths. */
-export const SPINE_WIDTH = 34;
-export const SPINE_GAP = 3;
+/** Coming covers, nearest release first. Anything past the last size reuses it. */
+const COMING_WIDTHS = [120, 106, 92, 80] as const;
 
-/**
- * A case turned face-out but still standing on the shelf, in Covers density.
- *
- * Width is set from `ITEM_HEIGHT`, not chosen: at 2:3 a poster fills the case
- * with almost no crop, and anything narrower slices the artwork down the
- * middle — which defeats the entire point of the mode. Slightly under the
- * in-progress `FACEOUT_WIDTH` so a shelved case still reads as smaller than one
- * that has been pulled off the shelf.
- */
-export const SHELF_COVER_WIDTH = 124;
-export const SHELF_COVER_GAP = 12;
+export const getComingWidth = (index: number): number =>
+  COMING_WIDTHS[Math.min(index, COMING_WIDTHS.length - 1)];
 
-/** Shelf geometry per density. The plank measures itself from these. */
-export const getShelfItemWidth = (density: BacklogDensity): number =>
-  density === "covers" ? SHELF_COVER_WIDTH : SPINE_WIDTH;
-
-export const getShelfItemGap = (density: BacklogDensity): number =>
-  density === "covers" ? SHELF_COVER_GAP : SPINE_GAP;
-
-/** An in-progress item, pulled off the shelf and turned face-out. */
-export const FACEOUT_WIDTH = 132;
-export const FACEOUT_GAP = 16;
-
-/** Past this, a planning item's age label turns red. */
-export const AGE_HOT_DAYS = 180;
+/** Covers are 2:3 posters. */
+export const coverHeight = (width: number): number => Math.round(width * 1.5);
 
 /**
- * Spine colour by media type — same hues as the badge colours used across the
- * rest of the app, so a Game is the same purple here as on a MediaCard, but
- * pitched several steps darker.
- *
- * The shade matters: a whole rack of `-700 → -500` gradients reads as a row of
- * neon strips rather than a shelf of physical media. Keeping the stops in the
- * `-950 → -700` range leaves the hue identifiable while letting the printed
- * white type carry the contrast, which is how a real spine works.
+ * Background for an item with no cover art, by media type. The hues match the
+ * badge colours used across the app, pitched darker so white type reads on
+ * them.
  */
-export const getSpineGradient = (type: string): string => {
+export const getTypeGradient = (type: string): string => {
   const t = type.toLowerCase();
   if (t.includes("album")) return "from-emerald-950 to-emerald-700";
   if (t.includes("game")) return "from-purple-950 to-purple-700";
@@ -67,7 +41,7 @@ export const getSpineGradient = (type: string): string => {
   return "from-gray-900 to-gray-700";
 };
 
-/** Solid variant of the spine colour, for tooltip type badges. */
+/** Solid variant of the type colour, for tooltip type badges. */
 export const getTypeSolid = (type: string): string => {
   const t = type.toLowerCase();
   if (t.includes("album")) return "bg-emerald-600";

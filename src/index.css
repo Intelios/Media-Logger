@@ -6,9 +6,9 @@
   src: url('./assets/fonts/InterVariable.woff2') format('woff2');
 }
 
-/* Instrument Serif — the display face for Review surfaces only (see
-   .review-surface below and `font-serif` in tailwind.config.js). Nothing else
-   in the app uses a serif. Ships as latin + latin-ext subsets so accented
+/* Instrument Serif — the display face for Review surfaces (see
+   .review-surface below and `font-serif` in tailwind.config.js) and the
+   Backlog's release countdowns. Nothing else in the app uses a serif. Ships as latin + latin-ext subsets so accented
    titles ("Shōgun") set in the real face rather than falling back mid-word;
    non-Latin titles have no coverage here and fall through to Georgia, which
    is correct — Instrument Serif has no CJK. SIL OFL 1.1, licence text in
@@ -3776,163 +3776,223 @@ html[data-debug-outlines="true"] textarea {
   }
 }
 
-/* Backlog header entrance */
+/* ── Backlog ─────────────────────────────────────────────────────────────────
+   Covers only, in three sections: In progress (large), Coming (sized by how
+   soon each releases) and Up next (one equal grid; queued covers are never
+   sized by rank). Three nesting levels carry three different transforms and
+   must not be collapsed into one: the dnd-kit drag transform
+   (SortableShelfItem), the entrance keyframe (.backlog-rise, whose `forwards`
+   fill outranks inline styles) and the hover lift (.backlog-cover). Dimming
+   sits on .backlog-tile, inside the entrance level, because the keyframe's
+   opacity fill would override it on the outer one. */
+
 .backlog-header-enter {
   animation: award-header-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Backlog section entrance (In Progress / Planning columns) */
-@keyframes backlog-section-in {
+@keyframes backlog-rise {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(22px) scale(0.94);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
-.backlog-section-enter {
+.backlog-rise {
   opacity: 0;
-  animation: backlog-section-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: backlog-rise 0.8s cubic-bezier(0.16, 0.84, 0.24, 1) forwards;
 }
 
-/* ── Backlog shelf ──────────────────────────────────────────────────────────
-   The Backlog page is a bookcase: items stand on planks, queued items are seen
-   edge-on as spines, and in-progress items are turned face-out. Three nesting
-   levels carry three different transforms and must not be collapsed into one:
-   the dnd-kit drag transform (SortableShelfItem), the entrance keyframe
-   (*-enter, whose `forwards` fill outranks inline styles), and the hover lift
-   on the object itself. */
-
-.backlog-shelf-unit + .backlog-shelf-unit {
-  margin-top: 18px;
+.backlog-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
-/* Items slide up from behind the plank they're standing on. */
-@keyframes backlog-shelf-item-in {
-  from {
-    opacity: 0;
-    transform: translateY(22px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.backlog-spine-enter,
-.backlog-faceout-enter {
-  opacity: 0;
-  animation: backlog-shelf-item-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Collapsing a shelf folds away the whole run — items, planks and label rails.
-   Sized to clear any realistic run of wrapped shelves — the number only has to
-   exceed the content for the transition to run. */
-.backlog-shelf-collapse {
-  overflow: hidden;
-  transition: max-height 0.32s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.22s ease-out;
-  max-height: 3000px;
-}
-
-.backlog-shelf-collapse-closed {
-  max-height: 0;
-  opacity: 0;
-}
-
-/* Added once the close transition has ended (BacklogShelf). The items stay
-   mounted but the browser skips their style, layout and paint, and they drop
-   out of the tab order instead of taking focus while invisible. */
-.backlog-shelf-collapse-settled {
-  content-visibility: hidden;
-}
-
-/* A shelf plank: a lit top edge, a dark body, and contact shadow above so the
-   items look like they're resting on it rather than floating over it. */
-.backlog-plank {
+/* Type filter: plain words, with an underline that draws in under the
+   active one. */
+.backlog-tab {
   position: relative;
-  height: 10px;
-  border-radius: 2px;
-  /* Light enough to read as a surface against the near-black page. A plank the
-     same value as the background disappears and the spines look like they are
-     floating. */
-  background: linear-gradient(180deg, #443d54 0%, #2a2537 45%, #16131e 100%);
-  box-shadow:
-    0 -12px 20px -12px rgba(0, 0, 0, 0.95),
-    0 8px 16px -8px rgba(0, 0, 0, 0.85);
-  transition: background 0.2s ease-out, box-shadow 0.2s ease-out;
+  height: 34px;
+  padding: 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #7c7c82;
+  transition: color 0.3s ease;
 }
 
-.backlog-plank::before {
-  content: "";
+.backlog-tab:hover {
+  color: #d1d1d6;
+}
+
+.backlog-tab.is-active {
+  color: #ffffff;
+}
+
+.backlog-tab-bar {
   position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.2);
-  transition: background 0.15s ease-out;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: #ffffff;
+  transform: scaleX(0);
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* Lights up while a dragged item is over this shelf, so a cross-shelf move
-   shows where it will land. */
-.backlog-plank-over {
-  background: linear-gradient(180deg, #6b5f86 0%, #3d3550 45%, #201b2c 100%);
+.backlog-tab.is-active .backlog-tab-bar {
+  transform: scaleX(1);
 }
 
-.backlog-plank-over::before {
-  background: color-mix(in srgb, var(--color-primary) 85%, white);
+.backlog-tile {
+  position: relative;
+  transition: opacity 0.45s ease, filter 0.45s ease;
 }
 
-/* ── Shelf drop-target feedback ─────────────────────────────────────────────
-   While a drag is active, the hovered shelf glows (.backlog-shelf-over) and
-   every other shelf — source included — recedes (.backlog-shelf-neutral).
-   .backlog-shelf-valid is the faint base ring drop-target shelves carry during
-   a drag so the hover glow has something to interpolate from.
-   The ring and glow live on an ::after overlay so they paint ABOVE the covers
-   and spines — an inset box-shadow would be clipped by the items sitting on
-   the shelf edge. */
+.backlog-tile.is-dimmed {
+  opacity: 0.18;
+  filter: grayscale(1);
+}
 
-.backlog-shelf-valid,
-.backlog-shelf-over {
+.backlog-cover {
   position: relative;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
-  transition: background 0.2s ease-out;
+  transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.backlog-shelf-valid::after,
-.backlog-shelf-over::after {
+/* The glow is a box-shadow in the cover's palette accent (--backlog-glow, set
+   per tile), not a blurred layer: a filter per cover costs a compositing
+   layer each even while invisible. */
+.backlog-cover-art {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 14px 30px rgba(0, 0, 0, 0.45);
+  transition: box-shadow 0.55s ease;
+}
+
+.backlog-tile:hover .backlog-cover,
+.backlog-tile:focus-within .backlog-cover {
+  transform: translateY(-8px) scale(1.035);
+}
+
+.backlog-tile:hover .backlog-cover-art,
+.backlog-tile:focus-within .backlog-cover-art {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 26px 48px -14px color-mix(in srgb, var(--backlog-glow) 75%, transparent);
+}
+
+/* Actions slide up onto the cover on hover. No backdrop blur: it would cost
+   on every cover, visible or not. */
+.backlog-acts {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.backlog-tile:hover .backlog-acts,
+.backlog-tile:focus-within .backlog-acts {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.backlog-act {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #ffffff;
+  background: rgba(16, 16, 18, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  transition: background 0.2s ease;
+}
+
+.backlog-act:hover {
+  background: rgba(40, 40, 44, 0.92);
+}
+
+.backlog-act-round {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* Drop zones. While a drag is active the hovered zone gets a ring and every
+   other zone, the source included, fades back. The ring sits on ::after,
+   outside the covers' own box, so a cover's hover lift never clips it. */
+.backlog-zone {
+  position: relative;
+  transition: opacity 0.2s ease-out;
+}
+
+.backlog-zone::after {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
+  inset: -12px;
+  border-radius: 22px;
   pointer-events: none;
-  z-index: 20;
-  border: 1.5px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
-  /* Explicit zero shadow so the hover glow interpolates instead of snapping. */
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-primary) 0%, transparent);
-  transition: border-color 0.2s ease-out, box-shadow 0.2s ease-out;
+  border: 1.5px solid transparent;
+  box-shadow: 0 0 0 0 transparent;
+  transition: border-color 0.2s ease-out, box-shadow 0.2s ease-out, background-color 0.2s ease-out;
 }
 
-.backlog-shelf-over {
-  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+.backlog-zone-valid::after {
+  border-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
 
-.backlog-shelf-over::after {
+.backlog-zone-over::after {
   border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
-  box-shadow: 0 0 24px -6px color-mix(in srgb, var(--color-primary) 20%, transparent);
+  background-color: color-mix(in srgb, var(--color-primary) 7%, transparent);
+  box-shadow: 0 0 30px -8px color-mix(in srgb, var(--color-primary) 25%, transparent);
 }
 
-/* Opacity only. This used to add filter: saturate(0.5), which made the whole
-   receded shelf a filtered group: re-filtered on every frame of the fade, and
-   again whenever anything inside it repainted mid-drag. Opacity composites
-   for free, and the slightly lower value stands in for the lost desaturation. */
-.backlog-shelf-neutral {
+.backlog-zone-receded {
   opacity: 0.45;
-  transition: opacity 0.2s ease-out;
+}
+
+.backlog-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 320px;
+  padding: 0 28px;
+  border-radius: 16px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.1);
+  font-size: 13px;
+  color: #8e8e93;
+  text-align: center;
+  transition: border-color 0.2s ease-out, background-color 0.2s ease-out;
+}
+
+.backlog-empty.is-over {
+  border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
+  background-color: color-mix(in srgb, var(--color-primary) 8%, transparent);
 }
 
 /* One-shot settle for an item that just landed in a new section. It never
@@ -3954,264 +4014,41 @@ html[data-debug-outlines="true"] textarea {
   animation: backlog-item-land 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Shelf-edge label, clipped to the front face of the plank. */
-.backlog-rail-cell {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  padding: 3px 2px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-top: none;
-  border-radius: 0 0 3px 3px;
-  background: #0d0c12;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
-  text-align: center;
-}
-
-/* A spine standing on the shelf. `isolate` is load-bearing: the artwork layer
-   blends with the tint beneath it, and without a stacking context here that
-   blend would reach past the spine and mix with the shelf and the page. */
-.backlog-spine {
-  isolation: isolate;
-  box-shadow:
-    inset -1px 0 0 rgba(0, 0, 0, 0.45),
-    inset 1px 0 0 rgba(255, 255, 255, 0.16),
-    0 5px 12px -6px rgba(0, 0, 0, 0.9);
-}
-
-/* Light falloff down the face, so a spine reads as a solid object catching the
-   shelf light rather than a flat colour swatch. */
-.backlog-spine::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.1) 0%,
-    rgba(255, 255, 255, 0) 22%,
-    rgba(0, 0, 0, 0.14) 72%,
-    rgba(0, 0, 0, 0.4) 100%
-  );
-}
-
-.backlog-spine:hover,
-.backlog-spine:focus-visible {
-  box-shadow:
-    inset -1px 0 0 rgba(0, 0, 0, 0.45),
-    inset 1px 0 0 rgba(255, 255, 255, 0.16),
-    0 16px 22px -10px rgba(0, 0, 0, 0.95);
-}
-
-/* Page-edge highlight down the hinge side, which also separates touching spines. */
-.backlog-spine-hinge {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 6px;
-  border-radius: inherit;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0));
-  pointer-events: none;
-}
-
-/* The colour sampled from this item's own cover, painted over the media-type
-   gradient. It fades in rather than swapping, because palettes arrive from the
-   native image service after first paint and a whole shelf changing colour in
-   one frame reads as a glitch. */
-.backlog-spine-tint {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 320ms ease-out;
-}
-
-/* Strips density: the jacket carrying on around onto the spine.
-   `luminosity` is the whole trick — the cover supplies the light and shade, the
-   palette underneath supplies the hue. Printing the artwork straight on instead
-   would hide the extracted colour entirely and turn the rack back into a row of
-   unrelated smudges. */
-.backlog-spine-art {
-  pointer-events: none;
-  mix-blend-mode: luminosity;
-  transition: opacity 220ms ease-out;
-}
-
-/* Blurred at rest, because 34px of unscaled artwork is an unreadable smear —
-   what the eye wants from a rack is colour and texture. The resting scale is
-   what hides the blur's transparent edges.
-
-   Only the way in is animated. Every frame of a blur-radius transition is a
-   fresh Gaussian pass, and when the way out eased too, sweeping the pointer
-   along a shelf left a dozen spines re-blurring at once. With the return
-   snapping (as the blend mode below already does), at most the one spine
-   under the pointer is ever animating its blur. */
-.backlog-spine-art img {
-  transform: scale(1.35);
-  filter: blur(7px) saturate(1.15) brightness(0.72);
-  /* Re-declares CoverImage's own opacity transition: this selector outranks
-     the utility class that would otherwise carry it. */
-  transition: opacity 120ms ease;
-}
-
-/* Hovering lifts the spine clear of its neighbours, which is exactly when
-   there's room to drop the tint and show the artwork as it really is. */
-.group:hover .backlog-spine-art,
-.backlog-spine:focus-visible .backlog-spine-art {
-  mix-blend-mode: normal;
-}
-
-.group:hover .backlog-spine-art img,
-.backlog-spine:focus-visible .backlog-spine-art img {
-  transform: scale(1.06);
-  filter: blur(0) saturate(1.05) brightness(0.85);
-  transition:
-    opacity 120ms ease,
-    transform 260ms ease-out,
-    filter 260ms ease-out;
-}
-
-/* The lit-object falloff the bare spine gets from ::before — which sits under
-   the artwork — plus enough darkening down both edges that printed white type
-   survives whatever the cover happens to be. */
-.backlog-spine-art::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background:
-    linear-gradient(
-      160deg,
-      rgba(255, 255, 255, 0.14) 0%,
-      rgba(255, 255, 255, 0) 22%,
-      rgba(0, 0, 0, 0.2) 72%,
-      rgba(0, 0, 0, 0.46) 100%
-    ),
-    linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.55) 0%,
-      rgba(0, 0, 0, 0.28) 42%,
-      rgba(0, 0, 0, 0.5) 100%
-    );
-}
-
-/* Covers density: the case is turned face-out, so the artwork is the point. No
-   tinting, no blur — only the caption needs protecting. */
-.backlog-spine-art-faceout {
-  mix-blend-mode: normal;
-}
-
-.backlog-spine-art-faceout img {
-  transform: none;
-  filter: saturate(1.02) brightness(0.88);
-  /* No blur here, so the return eases too: a 4% scale snapping back on a
-     face-out cover would read as a jump. */
-  transition:
-    opacity 120ms ease,
-    transform 260ms ease-out,
-    filter 260ms ease-out;
-}
-
-.group:hover .backlog-spine-art-faceout img,
-.backlog-spine:focus-visible .backlog-spine-art-faceout img {
-  transform: scale(1.04);
-  filter: saturate(1.06) brightness(1);
-}
-
-.backlog-spine-art-faceout::after {
-  background: linear-gradient(
-    to top,
-    rgba(0, 0, 0, 0.92) 0%,
-    rgba(0, 0, 0, 0.55) 26%,
-    rgba(0, 0, 0, 0.04) 54%,
-    rgba(0, 0, 0, 0.32) 100%
-  );
-}
-
-.backlog-spine-caption {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
-}
-
-/* Vertical spine type. `nowrap` is load-bearing: without it a long title wraps
-   into a second vertical column and overflows the 34px face. A title that
-   doesn't fit is clipped at the foot instead — the full name is one hover away
-   in the tooltip. */
-.backlog-spine-title {
-  writing-mode: vertical-rl;
-  text-orientation: mixed;
-  white-space: nowrap;
-  /* A fixed height rather than max-height: every spine then gets identical
-     geometry, and the fade below only ever bites into titles that actually
-     overrun — a short title ends long before the masked zone. */
-  height: 126px;
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  line-height: 1.05;
-  color: rgba(255, 255, 255, 0.94);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
-}
-
-/* Unreleased items are still in their wrap: desaturated, with a plastic sheen. */
-.backlog-spine-wrapped {
-  opacity: 0.55;
-  filter: saturate(0.45);
-}
-
-.backlog-spine-wrapped::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    118deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0) 22%,
-    rgba(255, 255, 255, 0) 62%,
-    rgba(255, 255, 255, 0.14) 78%,
-    rgba(255, 255, 255, 0) 92%
-  );
-}
-
-/* A case pulled off the shelf and turned face-out. */
-.backlog-faceout {
-  transform: perspective(900px) rotateY(-5deg);
-  transform-origin: left center;
-  box-shadow:
-    0 14px 26px -12px rgba(0, 0, 0, 0.95),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-
-.group:hover > .backlog-faceout {
-  transform: perspective(900px) rotateY(-3deg) translateY(-10px);
-  box-shadow:
-    0 26px 38px -14px rgba(0, 0, 0, 0.98),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-}
-
-.backlog-faceout-inner {
-  pointer-events: none;
-  box-shadow:
-    inset 0 2px 4px rgba(0, 0, 0, 0.3),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.2);
-  background: linear-gradient(115deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 38%);
-}
-
-/* The floating copy that follows the cursor during a drag. Declared last so it
-   beats the resting transforms on .backlog-faceout and .backlog-spine, which
-   are the same specificity and would otherwise win on source order. */
+/* The floating copy that follows the cursor during a drag. Declared after
+   .backlog-cover so it wins on source order. */
 .backlog-drag-preview {
   cursor: grabbing;
-  transform: scale(1.06) rotate(-1.5deg);
-  box-shadow: 0 26px 44px -12px rgba(0, 0, 0, 0.95);
+  transform: scale(1.06) rotate(-2deg);
+}
+
+.backlog-drag-preview .backlog-cover-art {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 30px 50px -12px rgba(0, 0, 0, 0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backlog-rise {
+    opacity: 1;
+    animation: none;
+  }
+
+  .backlog-land {
+    animation: none;
+  }
+
+  .backlog-tile,
+  .backlog-cover,
+  .backlog-cover-art,
+  .backlog-acts,
+  .backlog-tab-bar {
+    transition: none;
+  }
+
+  .backlog-tile:hover .backlog-cover,
+  .backlog-tile:focus-within .backlog-cover {
+    transform: none;
+  }
 }
 
 /* Spin animation for loading indicators */

@@ -9,11 +9,11 @@ interface SortableShelfItemProps {
   children: ReactNode;
 }
 
-// Drag wrapper for anything standing on a shelf.
+// Drag wrapper for a Backlog cover.
 //
-// The dnd-kit transform MUST live on this wrapper and never on the spine or
-// face-out itself: those carry entrance keyframes whose `forwards` fill applies
-// a transform from a higher cascade origin than inline styles, which would
+// The dnd-kit transform MUST live on this wrapper and never on the tile itself:
+// the tile carries an entrance keyframe whose `forwards` fill applies a
+// transform from a higher cascade origin than inline styles, which would
 // silently swallow the drag transform. The hover lift is a third, inner level
 // for the same reason.
 export function SortableShelfItem({ id, disabled, children }: SortableShelfItemProps) {

@@ -12,7 +12,7 @@ import {
   type MediaSynopsis,
 } from "../../lib/cover-search";
 import { openWebSearch } from "../../lib/web-search";
-import { getSpineGradient } from "./backlog-visuals";
+import { getTypeGradient } from "./backlog-visuals";
 import { cn } from "../../lib/utils_ui";
 
 interface BacklogAboutModalProps {
@@ -104,7 +104,7 @@ export function BacklogAboutModal({ item, onClose }: BacklogAboutModalProps) {
                 imageClassName="h-full w-full object-cover"
               />
             ) : (
-              <div className={cn("h-full w-full bg-gradient-to-br", getSpineGradient(item.entry_type))} />
+              <div className={cn("h-full w-full bg-gradient-to-br", getTypeGradient(item.entry_type))} />
             )}
           </div>
           <div className="min-w-0 flex-1 pt-1">

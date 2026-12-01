@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from "react";
-import { Bookmark, Plus, Play, Package, CalendarClock, ChevronDown, ChevronUp } from "lucide-react";
+import { Bookmark, Plus, Play, Package, CalendarClock } from "lucide-react";
 import {
   DndContext,
   DragOverlay,
@@ -13,30 +13,23 @@ import {
   type DragOverEvent,
 } from "@dnd-kit/core";
 import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { BacklogShelf } from "../components/backlog/BacklogShelf";
+import { BacklogZone } from "../components/backlog/BacklogZone";
 import { SortableShelfItem } from "../components/backlog/SortableShelfItem";
-import { BacklogSpine } from "../components/backlog/BacklogSpine";
-import { BacklogFaceout } from "../components/backlog/BacklogFaceout";
+import { BacklogTile } from "../components/backlog/BacklogTile";
 import { BacklogItemMenu, type MenuAnchor } from "../components/backlog/BacklogItemMenu";
 import { BacklogAboutModal } from "../components/backlog/BacklogAboutModal";
 import {
-  FACEOUT_GAP, FACEOUT_WIDTH, getShelfItemGap, getShelfItemWidth,
+  IN_PROGRESS_WIDTH, QUEUE_WIDTH, coverHeight, getComingWidth,
 } from "../components/backlog/backlog-visuals";
 import { BacklogForm } from "../components/BacklogForm";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EntryForm } from "../components/EntryForm";
 import { reportMutationError } from "../components/MutationErrorToast";
 import { backlogLogic, type BacklogItemsByStatus } from "../lib/backlog-logic";
-import {
-  BACKLOG_DENSITIES, BACKLOG_DENSITY_LABELS, type BacklogDensity,
-} from "../lib/backlog/density";
 import { useCoverPalettes } from "../lib/cover-palette";
 import { dbService, type BacklogItem, type MediaEntry } from "../lib/db";
 import { getVisibleEntryTypes, useAdultMediaEnabled } from "../lib/media-config";
-import {
-  getBacklogDensity, isUnreleasedSectionCollapsed, setBacklogDensity, setUnreleasedSectionCollapsed,
-} from "../lib/settings";
-import { formatDurationLong, getDaysSince, getDaysUntil } from "../lib/dates";
+import { formatDate, formatDateNoYear, formatDurationLong, getDaysSince, getDaysUntil } from "../lib/dates";
 import { cn } from "../lib/utils_ui";
 
 type SectionKey = "inProgress" | "planning" | "unreleased";
@@ -53,135 +46,107 @@ const SECTION_STATUS: Record<SectionKey, BacklogItem["status"]> = {
   unreleased: "unreleased",
 };
 
-/** Compact plank label date, e.g. "14 Sep". */
-const formatRailDate = (dateString: string | null): string => {
-  if (!dateString) return "TBA";
-  const date = new Date(dateString);
-  if (isNaN(date.getTime())) return "TBA";
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+/** Countdown numeral size for each Coming cover, nearest first. */
+const COMING_NUMERAL_SIZES = [34, 30, 26, 23];
+
+/**
+ * "19th November" when the date is close enough that the year is obvious,
+ * "19th November 2027" otherwise.
+ */
+const formatNearDate = (dateString: string | null | undefined): string => {
+  if (!dateString) return "";
+  const since = getDaysSince(dateString);
+  return since !== null && Math.abs(since) < 300 ? formatDateNoYear(dateString) : formatDate(dateString);
 };
 
-const HEADING_TONES = {
-  amber: { icon: "text-amber-400", badge: "bg-amber-500/15 text-amber-400 border-amber-500/20" },
-  neutral: { icon: "text-gray-400", badge: "bg-white/10 text-gray-400 border-white/10" },
-  sky: { icon: "text-sky-400", badge: "bg-sky-500/15 text-sky-400 border-sky-500/20" },
-};
-
-function ShelfHeading({
-  icon,
-  label,
-  count,
-  total,
-  tone,
-  onToggle,
-  collapsed,
-}: {
-  icon: ReactNode;
-  label: string;
-  count: number;
-  total: number;
-  tone: keyof typeof HEADING_TONES;
-  onToggle?: () => void;
-  collapsed?: boolean;
-}) {
-  const toneStyle = HEADING_TONES[tone];
-
-  const heading = (
-    <>
-      <span className={cn("flex items-center gap-2", toneStyle.icon)}>{icon}</span>
-      <h2 className="text-lg font-bold text-white">{label}</h2>
-      <span className={cn("rounded-md border px-2 py-0.5 text-xs font-bold tabular-nums", toneStyle.badge)}>
-        {count === total ? total : `${count}/${total}`}
-      </span>
-    </>
-  );
-
+function SectionLabel({ icon, label, className }: { icon: ReactNode; label: string; className: string }) {
   return (
-    <div className="mb-3 flex items-center gap-3">
-      {onToggle ? (
-        <button type="button" onClick={onToggle} aria-expanded={!collapsed} className="group flex items-center gap-3">
-          {heading}
-          <span className="text-gray-500 transition-colors group-hover:text-white">
-            {collapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-          </span>
-        </button>
-      ) : (
-        heading
-      )}
-      <span className="h-px flex-1 bg-white/[0.07]" />
-    </div>
+    <h2 className={cn("backlog-label", className)}>
+      {icon}
+      {label}
+    </h2>
   );
 }
 
-// How much artwork the queued shelves show. This lives on the page rather than
-// in Settings because it is a browsing gesture, not a preference: the density
-// you want depends on whether you're scanning the queue or picking from it.
-function DensityControl({
-  density,
+// Filters by type. Non-matching covers dim in place instead of disappearing,
+// so the layout never shifts and reordering stays safe while a filter is on.
+function TypeTabs({
+  types,
+  active,
   onChange,
 }: {
-  density: BacklogDensity;
-  onChange: (next: BacklogDensity) => void;
+  types: string[];
+  active: string;
+  onChange: (type: string) => void;
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Shelf density"
-      className="flex items-center gap-0.5 rounded-lg border border-white/5 bg-white/5 p-0.5"
-    >
-      {BACKLOG_DENSITIES.map((option) => (
+    <nav aria-label="Filter by type" className="flex flex-wrap gap-x-[22px]">
+      {types.map((type) => (
         <button
-          key={option}
+          key={type}
           type="button"
-          onClick={() => onChange(option)}
-          aria-pressed={density === option}
-          className={cn(
-            "rounded-md px-3 py-1 text-xs font-medium transition-colors",
-            density === option
-              ? "bg-white/10 text-white"
-              : "text-gray-400 hover:text-gray-200"
-          )}
+          aria-pressed={active === type}
+          onClick={() => onChange(type)}
+          className={cn("backlog-tab", active === type && "is-active")}
         >
-          {BACKLOG_DENSITY_LABELS[option]}
+          {type}
+          <span aria-hidden className="backlog-tab-bar" />
         </button>
       ))}
+    </nav>
+  );
+}
+
+function EmptyZone({ message, highlighted, height }: { message: string; highlighted: boolean; height: number }) {
+  return (
+    <div className={cn("backlog-empty", highlighted && "is-over")} style={{ minHeight: height }}>
+      {message}
     </div>
   );
 }
 
-function EmptyShelf({
-  icon,
-  message,
-  highlighted = false,
-}: {
-  icon: ReactNode;
-  message: string;
-  highlighted?: boolean;
-}) {
+const inProgressCaption = (item: BacklogItem) => {
+  // Age of the current In Progress stint, not time since the item was added.
+  // NULL means the item predates tracking.
+  const days = getDaysSince(item.in_progress_since ?? null);
+  const status =
+    days === null ? "Started before tracking" : days <= 0 ? "Just started" : `${formatDurationLong(days)} in`;
   return (
-    <div
-      className="rounded-2xl border border-dashed border-white/10 py-10 text-center transition-[border-color,background-color] duration-200"
-      style={
-        highlighted
-          ? {
-              backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, var(--color-surface))",
-              borderColor: "color-mix(in srgb, var(--color-primary) 50%, transparent)",
-            }
-          : { backgroundColor: "var(--color-surface)" }
-      }
-    >
-      <div className="mx-auto mb-2 flex justify-center text-gray-600">{icon}</div>
-      <p className="text-sm text-gray-500">{message}</p>
-    </div>
+    <>
+      <p className="line-clamp-2 text-[14.5px] font-semibold leading-[19px] text-white">{item.name}</p>
+      <p className="mt-1 text-[12.5px] font-semibold text-amber-400">{status}</p>
+      {days !== null && days > 0 && (
+        <p className="text-[12.5px] text-gray-400">since {formatNearDate(item.in_progress_since)}</p>
+      )}
+    </>
   );
-}
+};
+
+const comingCaption = (item: BacklogItem, index: number) => {
+  const days = getDaysUntil(item.release_date);
+  const numeral = days === null ? "TBA" : days < 0 ? "Out" : days === 0 ? "Today" : String(days);
+  const size = COMING_NUMERAL_SIZES[Math.min(index, COMING_NUMERAL_SIZES.length - 1)];
+  return (
+    <>
+      <p className="flex items-baseline gap-1 text-sky-100">
+        <span className="font-serif leading-none" style={{ fontSize: size }}>{numeral}</span>
+        {days !== null && days > 0 && <span className="text-[11.5px] text-sky-300">{days === 1 ? "day" : "days"}</span>}
+      </p>
+      <p className="mt-1 whitespace-nowrap text-[11.5px] text-gray-400">
+        {item.release_date ? formatNearDate(item.release_date) : "No date yet"}
+      </p>
+    </>
+  );
+};
+
+const queueCaption = (item: BacklogItem) => (
+  <p className="truncate text-[13px] font-semibold text-gray-100">{item.name}</p>
+);
 
 export default function Backlog() {
   const adultEnabled = useAdultMediaEnabled();
   const [items, setItems] = useState<BacklogItemsByStatus>({ inProgress: [], planning: [], unreleased: [] });
   const [activeFilter, setActiveFilter] = useState("All");
-  const [density, setDensity] = useState<BacklogDensity>(() => getBacklogDensity());
-  const [unreleasedCollapsed, setUnreleasedCollapsed] = useState(() => isUnreleasedSectionCollapsed());
   const [showForm, setShowForm] = useState(false);
   const [editingItem, setEditingItem] = useState<BacklogItem | null>(null);
   const [completingItem, setCompletingItem] = useState<BacklogItem | null>(null);
@@ -191,8 +156,8 @@ export default function Backlog() {
   const [aboutItem, setAboutItem] = useState<BacklogItem | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   // Section the dragged item is currently over. dnd-kit's per-droppable isOver
-  // only lights the shelf container, but during a drag the cursor usually sits
-  // over a sortable item — so the shelf glow is driven from this instead.
+  // only lights the section container, but during a drag the pointer usually
+  // sits over one of its covers, so the drop glow is driven from this instead.
   const [overSection, setOverSection] = useState<SectionKey | null>(null);
   // Items that arrived via a cross-section drop this session. The marker is
   // deliberately never cleared: un-marking a live element would swap its
@@ -239,43 +204,30 @@ export default function Backlog() {
     [items]
   );
 
-  // Colours sampled from each queued item's own cover. Only the shelved
-  // sections need them — In Progress shows the artwork itself — and a missing
-  // palette simply leaves that spine on its media-type gradient.
-  const shelvedItems = useMemo(
-    () => [...items.planning, ...items.unreleased],
-    [items.planning, items.unreleased]
-  );
+  // Colours sampled from each cover, used for its hover glow. A missing
+  // palette falls back to a neutral glow inside BacklogTile.
   const palettes = useCoverPalettes(useMemo(
-    () => shelvedItems.map((item) => item.image_url),
-    [shelvedItems]
+    () => allItems.map((item) => item.image_url),
+    [allItems]
   ));
   const paletteFor = useCallback(
     (item: BacklogItem) => (item.image_url ? palettes.get(item.image_url) ?? null : null),
     [palettes]
   );
 
-  const changeDensity = (next: BacklogDensity) => {
-    setDensity(next);
-    setBacklogDensity(next);
-  };
-
   const availableTypes = useMemo(() => {
     const present = new Set(allItems.map((item) => item.entry_type));
     return ["All", ...getVisibleEntryTypes().filter((type) => present.has(type))];
   }, [allItems]);
 
-  // A type filter dims non-matching spines in place rather than removing them.
-  // The shelf stays intact, the queue keeps its numbering, and — unlike the old
-  // grid — reordering stays safe while a filter is on, because no item is ever
-  // hidden from the list being reordered.
+  // A type filter dims non-matching covers in place rather than removing them,
+  // so reordering stays safe while a filter is on: no item is ever hidden from
+  // the list being reordered.
   const isFiltering = activeFilter !== "All";
   const matches = useCallback(
     (item: BacklogItem) => !isFiltering || item.entry_type === activeFilter,
     [isFiltering, activeFilter]
   );
-  const countMatching = (list: BacklogItem[]) => (isFiltering ? list.filter(matches).length : list.length);
-
   const totalCount = allItems.length;
   const isEmpty = totalCount === 0;
   const isDragging = activeId !== null;
@@ -297,37 +249,12 @@ export default function Backlog() {
   // cross-section move gives no feedback at all.
   const dragged = useMemo(() => {
     if (activeId === null) return null;
-    const faceout = items.inProgress.find((item) => item.id === activeId);
-    if (faceout) return { item: faceout, kind: "faceout" as const, rank: null };
-    const planningIndex = items.planning.findIndex((item) => item.id === activeId);
-    if (planningIndex !== -1) {
-      return { item: items.planning[planningIndex], kind: "spine" as const, rank: planningIndex + 1 };
-    }
-    const unreleased = items.unreleased.find((item) => item.id === activeId);
-    if (unreleased) return { item: unreleased, kind: "spine" as const, rank: null };
+    const inProgress = items.inProgress.find((item) => item.id === activeId);
+    if (inProgress) return { item: inProgress, width: IN_PROGRESS_WIDTH };
+    const queued = items.planning.find((item) => item.id === activeId);
+    if (queued) return { item: queued, width: QUEUE_WIDTH };
     return null;
   }, [activeId, items]);
-
-  const stats = useMemo(() => {
-    const waits = items.planning
-      .map((item) => getDaysSince(item.added_date))
-      .filter((days): days is number => days !== null && days > 0);
-    const upcoming = items.unreleased
-      .map((item) => getDaysUntil(item.release_date))
-      .filter((days): days is number => days !== null && days >= 0);
-    return {
-      oldestWait: waits.length > 0 ? Math.max(...waits) : null,
-      nextRelease: upcoming.length > 0 ? Math.min(...upcoming) : null,
-    };
-  }, [items]);
-
-  const toggleUnreleasedCollapsed = () => {
-    setUnreleasedCollapsed((prev) => {
-      const next = !prev;
-      setUnreleasedSectionCollapsed(next);
-      return next;
-    });
-  };
 
   const handleAddSave = async (data: { name: string; entry_type: string; genre: string | null; image_url: string | null; release_date: string | null; is_unreleased: boolean }) => {
     const { is_unreleased, ...fields } = data;
@@ -355,7 +282,7 @@ export default function Backlog() {
     await loadItems();
   };
 
-  const handleStart = async (id: number) => {
+  const handleStart = useCallback(async (id: number) => {
     try {
       await backlogLogic.moveToInProgress(id);
       await loadItems();
@@ -363,7 +290,12 @@ export default function Backlog() {
       console.error("Failed to move backlog item to In Progress:", error);
       reportMutationError("Could not move this item to In Progress.", error);
     }
-  };
+  }, [loadItems]);
+
+  // Stable so the memoised tiles don't re-render on every page render.
+  const startItem = useCallback((item: BacklogItem) => {
+    void handleStart(item.id);
+  }, [handleStart]);
 
   const handlePause = async (id: number) => {
     try {
@@ -375,11 +307,11 @@ export default function Backlog() {
     }
   };
 
-  const handleComplete = (item: BacklogItem) => {
+  const handleComplete = useCallback((item: BacklogItem) => {
     const prefilled = backlogLogic.prepareForCompletion(item);
     setCompletingItem(item);
     setCompletionInitialData(prefilled);
-  };
+  }, []);
 
   const handleCompletionSave = async (entryData: Partial<MediaEntry>) => {
     if (!completingItem) return;
@@ -440,7 +372,7 @@ export default function Backlog() {
   };
 
   // Tracks the section under the dragged item — container or item, whichever
-  // dnd-kit reports — so shelf highlights always match where a drop would land.
+  // dnd-kit reports — so section highlights always match where a drop would land.
   const handleDragOver = (event: DragOverEvent) => {
     setOverSection(event.over ? findContainer(event.over.id) : null);
   };
@@ -485,7 +417,7 @@ export default function Backlog() {
 
     // Optimistically move the item and mark it as landed in the SAME commit,
     // so the instant the drag overlay disappears the item is already standing
-    // on its new shelf — no flash back to the source shelf, and the settle
+    // in its new section — no flash back to the source section, and the settle
     // plays exactly once on the fresh mount. The marker stays applied for the
     // element's lifetime so the entrance class never takes over mid-flight.
     const moving = items[from].find((item) => item.id === activeItemId);
@@ -510,122 +442,47 @@ export default function Backlog() {
     await loadItems();
   };
 
+  // Built once per load rather than per render, so a drag (which re-renders
+  // the page on every hover change) leaves the memoised tiles alone.
+  const captions = useMemo(() => {
+    const map = new Map<number, ReactNode>();
+    items.inProgress.forEach((item) => map.set(item.id, inProgressCaption(item)));
+    items.unreleased.forEach((item, index) => map.set(item.id, comingCaption(item, index)));
+    items.planning.forEach((item) => map.set(item.id, queueCaption(item)));
+    return map;
+  }, [items]);
+
   return (
-    <div className="mx-auto max-w-7xl">
-      {/* Header */}
-      <div className="backlog-header-enter flex items-center gap-4">
-        <div
-          className="flex h-12 w-12 items-center justify-center rounded-2xl shadow-lg"
-          style={{
-            background: `linear-gradient(to bottom right, var(--color-primary), var(--color-secondary))`,
-            boxShadow: `0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)`,
-          }}
-        >
-          <Bookmark size={24} style={{ color: "white" }} />
-        </div>
-        <div>
-          <h1
-            className="bg-clip-text text-2xl font-bold text-transparent"
-            style={{ backgroundImage: `linear-gradient(to right, var(--color-primary), var(--color-secondary))` }}
-          >
-            Backlog
-          </h1>
-          <p className="text-sm text-[var(--color-text-muted)]">
-            Your watchlist, playlist, and reading queue
-          </p>
-        </div>
-      </div>
+    <div className="pb-10">
+      <header className="backlog-header-enter flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h1 className="text-[30px] font-extrabold leading-[38px] tracking-[-0.025em] text-white">Backlog</h1>
+        {!isEmpty && availableTypes.length > 1 && (
+          <TypeTabs types={availableTypes} active={activeFilter} onChange={setActiveFilter} />
+        )}
+      </header>
 
-      {/* Stat line — the sentence that used to require reading the whole page. */}
-      {!isEmpty && (
-        <div
-          className="backlog-header-enter mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500"
-          style={{ animationDelay: "60ms" }}
-        >
-          <span><b className="font-semibold tabular-nums text-gray-200">{items.inProgress.length}</b> in progress</span>
-          <span className="text-gray-700">·</span>
-          <span><b className="font-semibold tabular-nums text-gray-200">{items.planning.length}</b> planned</span>
-          {items.unreleased.length > 0 && (
-            <>
-              <span className="text-gray-700">·</span>
-              <span><b className="font-semibold tabular-nums text-gray-200">{items.unreleased.length}</b> unreleased</span>
-            </>
-          )}
-          {stats.oldestWait !== null && (
-            <>
-              <span className="text-gray-700">·</span>
-              <span>oldest has waited <span className="text-amber-400">{formatDurationLong(stats.oldestWait)}</span></span>
-            </>
-          )}
-          {stats.nextRelease !== null && (
-            <>
-              <span className="text-gray-700">·</span>
-              <span>
-                next release{" "}
-                <span className="text-sky-400">
-                  {stats.nextRelease === 0 ? "today" : `in ${formatDurationLong(stats.nextRelease)}`}
-                </span>
-              </span>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Type filter — dims rather than removes, so the shelf keeps its shape —
-          alongside the density control, which changes how the same shelf is
-          drawn. Both are "how am I looking at this", so they share a row. */}
-      {!isEmpty && (
-        <div
-          className="backlog-header-enter mt-5 flex flex-wrap items-center justify-between gap-3"
-          style={{ animationDelay: "90ms" }}
-        >
-          <div className="flex flex-wrap gap-2">
-            {availableTypes.length > 1 &&
-              availableTypes.map((type) => (
-                <button
-                  key={type}
-                  onClick={() => setActiveFilter(type)}
-                  className={cn(
-                    "rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all",
-                    activeFilter === type
-                      ? "border border-amber-500/40 bg-amber-500/20 text-amber-400"
-                      : "border border-white/5 bg-white/5 text-gray-400 hover:bg-white/10 hover:text-gray-300"
-                  )}
-                >
-                  {type}
-                </button>
-              ))}
-          </div>
-
-          <DensityControl density={density} onChange={changeDensity} />
-        </div>
-      )}
-
-      {/* Empty State */}
       {isEmpty && (
         <div
           className="backlog-header-enter flex flex-col items-center justify-center py-24 text-center"
           style={{ animationDelay: "80ms" }}
         >
-          <div className="mb-6 flex h-20 w-20 items-center justify-center rounded-3xl border border-amber-500/20 bg-gradient-to-br from-amber-500/10 to-orange-500/10">
-            <Package size={36} className="text-amber-500/50" />
-          </div>
+          <Package size={36} className="mb-5 text-gray-600" />
           <h2 className="mb-2 text-xl font-bold text-white">Nothing in your backlog yet</h2>
           <p className="mb-6 max-w-sm text-sm text-gray-400">
             Add movies, games, shows, books, and more that you've been meaning to get to.
           </p>
           <button
             onClick={() => { setEditingItem(null); setShowForm(true); }}
-            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-6 py-3 text-sm font-semibold text-white transition-all hover:scale-[1.02] hover:shadow-lg hover:shadow-amber-500/25 active:scale-[0.98]"
+            className="flex items-center gap-2 rounded-full bg-amber-400 px-5 py-2.5 text-sm font-bold text-amber-950 transition-transform hover:-translate-y-0.5 active:translate-y-0"
           >
-            <Plus size={16} />
+            <Plus size={16} strokeWidth={2.6} />
             <span>Add Your First Item</span>
           </button>
         </div>
       )}
 
-      {/* All three shelves share one DndContext so an item can be dragged along
-          its own shelf (re-rank) or onto another one (change status). */}
+      {/* One DndContext for every section, so a cover can be dragged within
+          its own section (reorder) or onto another one (change status). */}
       {!isEmpty && (
         <DndContext
           sensors={sensors}
@@ -635,179 +492,148 @@ export default function Backlog() {
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          {/* ── Off the shelf ─────────────────────────────────────────── */}
-          <section className="backlog-section-enter mt-8" style={{ animationDelay: "120ms" }}>
-            <ShelfHeading
-              icon={<Play size={16} fill="currentColor" />}
-              label="In Progress"
-              count={countMatching(items.inProgress)}
-              total={items.inProgress.length}
-              tone="amber"
-            />
-            <BacklogShelf
-              containerId={CONTAINER_IDS.inProgress}
-              items={items.inProgress}
-              itemWidth={FACEOUT_WIDTH}
-              itemGap={FACEOUT_GAP}
-              dropTarget
-              isDragging={isDragging}
-              overOverride={overSection === "inProgress"}
-              renderItem={(item, index) => (
-                <SortableShelfItem key={item.id} id={item.id}>
-                  <BacklogFaceout
-                    item={item}
-                    index={index}
-                    dimmed={!matches(item)}
-                    suppressTooltip={isDragging}
-                    land={landedIds.has(item.id)}
-                    onOpenMenu={setMenuAnchor}
-                  />
-                </SortableShelfItem>
-              )}
-              renderLabel={(item) => {
-                // Age of the current In-Progress stint, not time since the
-                // item was added — a long wait in Planning shouldn't masquerade
-                // as months of progress. NULL means the item predates tracking.
-                const inProgress = getDaysSince(item.in_progress_since ?? null);
-                const label =
-                  inProgress === null
-                    ? "Started before tracking"
-                    : inProgress <= 0
-                      ? "Just started"
-                      : `${formatDurationLong(inProgress)} in progress`;
-                return (
-                  <span className="text-[10px] text-amber-500/85">{label}</span>
-                );
-              }}
-              renderEmptyState={(over) => (
-                <EmptyShelf
-                  highlighted={over}
-                  icon={<Play size={22} />}
-                  message="Nothing in progress yet. Start something from your planning list."
-                />
-              )}
-            />
-          </section>
+          <div className="mt-8 flex flex-wrap items-start justify-between gap-x-16 gap-y-10">
+            <section aria-label="In progress" className="min-w-0">
+              <SectionLabel
+                icon={<Play size={11} fill="currentColor" aria-hidden />}
+                label="In progress"
+                className="text-amber-400"
+              />
+              <BacklogZone
+                containerId={CONTAINER_IDS.inProgress}
+                items={items.inProgress}
+                isDragging={isDragging}
+                overOverride={overSection === "inProgress"}
+                className="mt-4"
+              >
+                {(over) =>
+                  items.inProgress.length === 0 ? (
+                    <EmptyZone
+                      highlighted={over}
+                      height={coverHeight(IN_PROGRESS_WIDTH)}
+                      message="Nothing in progress. Start something from Up next, or drag it here."
+                    />
+                  ) : (
+                    <div className="flex flex-wrap gap-5">
+                      {items.inProgress.map((item, index) => (
+                        <SortableShelfItem key={item.id} id={item.id}>
+                          <BacklogTile
+                            item={item}
+                            width={IN_PROGRESS_WIDTH}
+                            order={index}
+                            dimmed={!matches(item)}
+                            palette={paletteFor(item)}
+                            primary="complete"
+                            onPrimary={handleComplete}
+                            caption={captions.get(item.id)}
+                            suppressTooltip={isDragging}
+                            land={landedIds.has(item.id)}
+                            onOpenMenu={setMenuAnchor}
+                          />
+                        </SortableShelfItem>
+                      ))}
+                    </div>
+                  )
+                }
+              </BacklogZone>
+            </section>
 
-          {/* ── The rack ──────────────────────────────────────────────── */}
-          <section className="backlog-section-enter mt-8" style={{ animationDelay: "200ms" }}>
-            <ShelfHeading
-              icon={<Bookmark size={16} />}
-              label="Planning"
-              count={countMatching(items.planning)}
-              total={items.planning.length}
-              tone="neutral"
+            {items.unreleased.length > 0 && (
+              <section aria-label="Coming" className="min-w-0">
+                <SectionLabel
+                  icon={<CalendarClock size={13} strokeWidth={2.4} aria-hidden />}
+                  label="Coming"
+                  className="text-sky-300"
+                />
+                {/* Sorted by release date, so it takes no drops and can't be
+                    reordered. Covers shrink with distance: the nearest is
+                    the largest. */}
+                <BacklogZone
+                  containerId={CONTAINER_IDS.unreleased}
+                  items={items.unreleased}
+                  dropTarget={false}
+                  isDragging={isDragging}
+                  className="mt-4"
+                >
+                  {() => (
+                    <div className="flex flex-wrap items-end gap-4">
+                      {items.unreleased.map((item, index) => (
+                        <SortableShelfItem key={item.id} id={item.id} disabled>
+                          <BacklogTile
+                            item={item}
+                            width={getComingWidth(index)}
+                            order={2 + index}
+                            dimmed={!matches(item)}
+                            palette={paletteFor(item)}
+                            caption={captions.get(item.id)}
+                            suppressTooltip={isDragging}
+                            onOpenMenu={setMenuAnchor}
+                          />
+                        </SortableShelfItem>
+                      ))}
+                    </div>
+                  )}
+                </BacklogZone>
+              </section>
+            )}
+          </div>
+
+          <section aria-label="Up next" className="mt-12">
+            <SectionLabel
+              icon={<Bookmark size={13} strokeWidth={2.4} aria-hidden />}
+              label="Up next"
+              className="text-gray-300"
             />
-            <BacklogShelf
+            {/* Every queued cover is the same size: the queue keeps an order
+                (drag to change it) but never favours one title over another. */}
+            <BacklogZone
               containerId={CONTAINER_IDS.planning}
               items={items.planning}
-              itemWidth={getShelfItemWidth(density)}
-              itemGap={getShelfItemGap(density)}
-              dropTarget
               isDragging={isDragging}
               overOverride={overSection === "planning"}
-              renderItem={(item, index) => (
-                <SortableShelfItem key={item.id} id={item.id}>
-                  <BacklogSpine
-                    item={item}
-                    rank={index + 1}
-                    index={index}
-                    dimmed={!matches(item)}
-                    density={density}
-                    palette={paletteFor(item)}
-                    suppressTooltip={isDragging}
-                    land={landedIds.has(item.id)}
-                    onOpenMenu={setMenuAnchor}
-                  />
-                </SortableShelfItem>
-              )}
-              renderEmptyState={(over) => (
-                <EmptyShelf
-                  highlighted={over}
-                  icon={<Bookmark size={22} />}
-                  message="Your planning list is empty. Add something you've been meaning to get to."
-                />
-              )}
-            />
+              className="mt-4"
+            >
+              {(over) =>
+                items.planning.length === 0 ? (
+                  <EmptyZone highlighted={over} height={coverHeight(QUEUE_WIDTH)} message="Nothing queued yet." />
+                ) : (
+                  <div
+                    className="grid gap-x-3.5 gap-y-[26px]"
+                    style={{ gridTemplateColumns: `repeat(auto-fill, ${QUEUE_WIDTH}px)`, justifyContent: "space-between" }}
+                  >
+                    {items.planning.map((item, index) => (
+                      <SortableShelfItem key={item.id} id={item.id}>
+                        <BacklogTile
+                          item={item}
+                          width={QUEUE_WIDTH}
+                          order={4 + index}
+                          dimmed={!matches(item)}
+                          palette={paletteFor(item)}
+                          primary="start"
+                          onPrimary={startItem}
+                          caption={captions.get(item.id)}
+                          suppressTooltip={isDragging}
+                          land={landedIds.has(item.id)}
+                          onOpenMenu={setMenuAnchor}
+                        />
+                      </SortableShelfItem>
+                    ))}
+                  </div>
+                )
+              }
+            </BacklogZone>
           </section>
 
-          {/* ── Shrink-wrapped ────────────────────────────────────────── */}
-          {items.unreleased.length > 0 && (
-            <section className="backlog-section-enter mt-8" style={{ animationDelay: "280ms" }}>
-              <ShelfHeading
-                icon={<CalendarClock size={16} />}
-                label="Unreleased"
-                count={countMatching(items.unreleased)}
-                total={items.unreleased.length}
-                tone="sky"
-                onToggle={toggleUnreleasedCollapsed}
-                collapsed={unreleasedCollapsed}
-              />
-              <BacklogShelf
-                containerId={CONTAINER_IDS.unreleased}
-                items={items.unreleased}
-                itemWidth={getShelfItemWidth(density)}
-                itemGap={getShelfItemGap(density)}
-                collapsed={unreleasedCollapsed}
-                dropTarget={false}
-                isDragging={isDragging}
-                renderItem={(item, index) => (
-                  <SortableShelfItem key={item.id} id={item.id} disabled>
-                    <BacklogSpine
-                      item={item}
-                      rank={null}
-                      index={index}
-                      dimmed={!matches(item)}
-                      density={density}
-                      palette={paletteFor(item)}
-                      wrapped
-                      suppressTooltip={isDragging}
-                      onOpenMenu={setMenuAnchor}
-                    />
-                  </SortableShelfItem>
-                )}
-                renderLabel={(item) => {
-                  const days = getDaysUntil(item.release_date);
-                  return (
-                    <>
-                      <span className="text-[11px] font-bold leading-none tabular-nums text-sky-400">
-                        {days === null ? "TBA" : days < 0 ? "Out" : days === 0 ? "Today" : `${days}d`}
-                      </span>
-                      <span className="text-[8px] leading-none text-gray-500">
-                        {formatRailDate(item.release_date)}
-                      </span>
-                    </>
-                  );
-                }}
-                renderEmptyState={(over) => (
-                  <EmptyShelf highlighted={over} icon={<CalendarClock size={22} />} message="Nothing awaiting release." />
-                )}
-              />
-            </section>
-          )}
-
           {/* No drop animation: it flies the copy toward a pre-move rect and
-              fights the optimistic remount + settle below. */}
+              fights the optimistic remount and settle. */}
           <DragOverlay dropAnimation={null}>
-            {dragged?.kind === "faceout" && (
-              <BacklogFaceout
+            {dragged && (
+              <BacklogTile
                 item={dragged.item}
-                index={0}
+                width={dragged.width}
+                order={0}
                 dimmed={false}
-                suppressTooltip
-                preview
-                onOpenMenu={() => {}}
-              />
-            )}
-            {dragged?.kind === "spine" && (
-              <BacklogSpine
-                item={dragged.item}
-                rank={dragged.rank}
-                index={0}
-                dimmed={false}
-                density={density}
                 palette={paletteFor(dragged.item)}
-                wrapped={dragged.item.status === "unreleased"}
                 suppressTooltip
                 preview
                 onOpenMenu={() => {}}

@@ -2,13 +2,12 @@ import { Calendar, CalendarClock, Hourglass, Play } from "lucide-react";
 import { formatShortDate, getDaysUntil, getDaysSince, formatDurationLong } from "../../lib/dates";
 import { parseGenres } from "../../lib/media-config";
 import { cn } from "../../lib/utils_ui";
-import { CoverImage } from "../CoverImage";
 import { getTypeSolid } from "./backlog-visuals";
 import type { BacklogItem } from "../../lib/db";
 
-// The spine prints a title, a rank and an age; everything else about an item
-// lives here. This is the one place that still needs a hover, and it exists for
-// the long tail (full genre list, exact dates) rather than for the basics.
+// A tile shows only the cover and a short caption. Everything else about an
+// item (genres, exact dates, how long it has waited) lives here, on hover, so
+// none of it has to sit on the page all the time.
 export function BacklogTooltipContent({ item }: { item: BacklogItem }) {
   const genres = parseGenres(item.genre);
   const daysUntilRelease = getDaysUntil(item.release_date);
@@ -17,21 +16,8 @@ export function BacklogTooltipContent({ item }: { item: BacklogItem }) {
 
   return (
     <div className="space-y-2">
-      {/* The cover at full size, which the shelf can only ever hint at. This is
-          why a spine can stay 34px wide and still be identifiable. */}
+      {/* No cover thumbnail: the page already shows every cover at full size. */}
       <div className="flex items-start gap-2.5">
-        {item.image_url && (
-          <CoverImage
-            path={item.image_url}
-            variant="small"
-            alt=""
-            sizes="52px"
-            priority="low"
-            containerClassName="h-[78px] w-[52px] shrink-0 rounded-[3px] ring-1 ring-white/10"
-            imageClassName="h-full w-full object-cover"
-          />
-        )}
-
         <div className="min-w-0 space-y-1.5">
           <p className="text-sm font-semibold leading-tight text-text">{item.name}</p>
 
