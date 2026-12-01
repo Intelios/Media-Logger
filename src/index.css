@@ -74,8 +74,7 @@ html.animations-paused :is(
   .animate-bounce,
   .spin,
   .review-kenburns,
-  .home-marquee-drift,
-  .sb-year-ping
+  .home-marquee-drift
 ) {
   animation-play-state: paused !important;
 }
@@ -3566,34 +3565,8 @@ html[data-debug-outlines="true"] textarea {
     0 0 12px rgba(var(--color-primary-rgb), 0.85);
 }
 
-/* This year announces itself a few times when it appears, then rests. */
-.sb-year-ping {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 2px var(--color-primary);
-  opacity: 0;
-  animation: sb-year-ping 2.6s cubic-bezier(0.2, 0.6, 0.4, 1) 0.5s 3;
-}
-
-@keyframes sb-year-ping {
-  0% { transform: scale(1); opacity: 0.75; }
-  70%, 100% { transform: scale(2.4); opacity: 0; }
-}
-
 .sb-year-label {
   position: relative;
-}
-
-.sb-year-count {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.46);
-}
-
-.sb-year.is-selected .sb-year-count {
-  color: rgba(255, 255, 255, 0.7);
 }
 
 .sb-year-seg {
@@ -3757,8 +3730,7 @@ html[data-debug-outlines="true"] textarea {
     transition: none;
   }
 
-  .sb-pane-body,
-  .sb-year-ping {
+  .sb-pane-body {
     animation: none;
   }
 

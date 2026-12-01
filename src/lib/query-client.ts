@@ -32,9 +32,8 @@ export const mediaQueryKeys = {
   reviewNote: (entryId: number) => ["media-logger", "review", ...mediaQueryKeys.scope(), "note", entryId] as const,
   scope: () => [getDatabaseGenerationKey(), isAdultMediaEnabled() ? "adult:on" : "adult:off"] as const,
   entriesForYear: (year: string) => ["media-logger", "entries", ...mediaQueryKeys.scope(), "year", year] as const,
-  // The sidebar's per-year counts and Backlog count. Under `entries` and
-  // `backlog` so the same mutations that refresh those pages refresh these.
-  yearEntryCounts: () => ["media-logger", "entries", ...mediaQueryKeys.scope(), "year-counts"] as const,
+  // The sidebar's Backlog count. Under `backlog` so every backlog write (and a
+  // restore) refreshes it.
   backlogInProgressCount: () => ["media-logger", "backlog", ...mediaQueryKeys.scope(), "in-progress-count"] as const,
   search: (filters: object, page: number) => ["media-logger", "entries", ...mediaQueryKeys.scope(), "search", filters, page] as const,
 };

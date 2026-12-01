@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type SyntheticEvent } from "react";
 import { NavLink, useLocation } from "react-router";
 import { LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
@@ -80,20 +80,10 @@ export function Sidebar({
 }: SidebarProps) {
   const { bindTooltip } = useHoverTooltip();
 
-  const { data: yearCountRows } = useQuery({
-    queryKey: mediaQueryKeys.yearEntryCounts(),
-    queryFn: () => dbService.getYearEntryCounts(),
-  });
   const { data: inProgressCount = 0 } = useQuery({
     queryKey: mediaQueryKeys.backlogInProgressCount(),
     queryFn: () => dbService.getInProgressBacklogCount(),
   });
-
-  const yearCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const row of yearCountRows ?? []) counts.set(String(row.year), Number(row.total));
-    return counts;
-  }, [yearCountRows]);
 
   const toggleLabel = isCompact ? "Expand sidebar" : "Collapse sidebar";
 
@@ -156,7 +146,7 @@ export function Sidebar({
             <SidebarLink to="/" icon={Home} iconSize={17} label="Home" shortcut={getShortcutLabel("1")} compact={isCompact} />
 
             <SidebarSection label="Years" storageKey="years" compact={isCompact}>
-              <YearRail years={years} counts={yearCounts} compact={isCompact} />
+              <YearRail years={years} compact={isCompact} />
             </SidebarSection>
 
             <SidebarSection label="Library" storageKey="library" compact={isCompact}>
@@ -328,21 +318,14 @@ function SidebarSection({
 }
 
 // Years read downward, oldest first. The rail between this year and the year
-// you're viewing lights up in the theme accent; this year's node carries a
-// ring that pings a few times when it appears.
+// you're viewing lights up in the theme accent; this year's node is a still
+// accent ring with a dot. Deliberately no pulse (it reads as a notification
+// to clear) and no per-year counts (a score to beat has no place in the nav).
 //
 // The rail is drawn as one short segment per gap rather than a single line, so
 // the hollow nodes never need a fill to hide the line behind them: the pane
 // is real glass, and any fill colour would show as a blot on it.
-function YearRail({
-  years,
-  counts,
-  compact,
-}: {
-  years: string[];
-  counts: Map<string, number>;
-  compact: boolean;
-}) {
+function YearRail({ years, compact }: { years: string[]; compact: boolean }) {
   const { bindTooltip } = useHoverTooltip();
   const { pathname } = useLocation();
   const selectedYear = /^\/year\/(\d{4})(?:\/|$)/.exec(pathname)?.[1] ?? null;
@@ -360,16 +343,14 @@ function YearRail({
         const isNow = index === nowIndex;
         const onPath = hasPath && index > pathStart && index < pathEnd;
         const segmentLit = hasPath && index >= pathStart && index < pathEnd;
-        const count = counts.get(year);
         // The light runs out from this year, one gap after another.
         const distance = nowIndex >= 0 ? Math.min(Math.abs(index - nowIndex), Math.abs(index + 1 - nowIndex)) : 0;
-        const name = `${year}${isNow ? ", this year" : ""}${count != null ? `, ${count} ${count === 1 ? "entry" : "entries"}` : ""}`;
 
         return (
           <li key={year} className="sb-year-item">
             <NavLink
               to={`/year/${year}`}
-              aria-label={name}
+              aria-label={isNow ? `${year}, this year` : year}
               className={cn(
                 "sb-year",
                 isSelected && "is-selected",
@@ -377,15 +358,13 @@ function YearRail({
                 onPath && "is-on-path"
               )}
               {...(compact
-                ? bindTooltip(<TipLabel label={count != null ? `${year} · ${count}` : year} shortcut={isNow ? getShortcutLabel("2") : undefined} />, TIP_OPTIONS)
+                ? bindTooltip(<TipLabel label={year} shortcut={isNow ? getShortcutLabel("2") : undefined} />, TIP_OPTIONS)
                 : {})}
             >
               <span className="sb-year-slot" aria-hidden="true">
-                {isNow && !isSelected && <span className="sb-year-ping" />}
                 <span className="sb-year-node" />
               </span>
               <span className="sb-year-label">{compact ? `’${year.slice(2)}` : year}</span>
-              {!compact && count != null && <span className="sb-year-count">{count}</span>}
             </NavLink>
             {index < years.length - 1 && (
               <span
