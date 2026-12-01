@@ -19,7 +19,6 @@ import { BacklogSpine } from "../components/backlog/BacklogSpine";
 import { BacklogFaceout } from "../components/backlog/BacklogFaceout";
 import { BacklogItemMenu, type MenuAnchor } from "../components/backlog/BacklogItemMenu";
 import { BacklogAboutModal } from "../components/backlog/BacklogAboutModal";
-import { TooltipDetail, TooltipTitle, useHoverTooltip } from "../components/HoverTooltip";
 import {
   FACEOUT_GAP, FACEOUT_WIDTH, getShelfItemGap, getShelfItemWidth,
 } from "../components/backlog/backlog-visuals";
@@ -29,7 +28,7 @@ import { EntryForm } from "../components/EntryForm";
 import { reportMutationError } from "../components/MutationErrorToast";
 import { backlogLogic, type BacklogItemsByStatus } from "../lib/backlog-logic";
 import {
-  BACKLOG_DENSITIES, BACKLOG_DENSITY_HINTS, BACKLOG_DENSITY_LABELS, type BacklogDensity,
+  BACKLOG_DENSITIES, BACKLOG_DENSITY_LABELS, type BacklogDensity,
 } from "../lib/backlog/density";
 import { useCoverPalettes } from "../lib/cover-palette";
 import { dbService, type BacklogItem, type MediaEntry } from "../lib/db";
@@ -124,8 +123,6 @@ function DensityControl({
   density: BacklogDensity;
   onChange: (next: BacklogDensity) => void;
 }) {
-  const { bindTooltip } = useHoverTooltip();
-
   return (
     <div
       role="group"
@@ -143,13 +140,6 @@ function DensityControl({
             density === option
               ? "bg-white/10 text-white"
               : "text-gray-400 hover:text-gray-200"
-          )}
-          {...bindTooltip(
-            <>
-              <TooltipTitle>{BACKLOG_DENSITY_LABELS[option]}</TooltipTitle>
-              <TooltipDetail>{BACKLOG_DENSITY_HINTS[option]}</TooltipDetail>
-            </>,
-            { width: 190 }
           )}
         >
           {BACKLOG_DENSITY_LABELS[option]}

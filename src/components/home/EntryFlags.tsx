@@ -3,8 +3,6 @@ import type { MediaEntry } from "../../lib/db";
 import { getReplayTerm } from "../../lib/media-config";
 import { useHoverTooltip } from "../HoverTooltip";
 
-const SMALL_TOOLTIP = { width: "content" as const, className: "rounded-lg px-3 py-1.5 whitespace-nowrap" };
-
 interface EntryFlagsProps {
   entry: MediaEntry;
   size?: number;
@@ -30,7 +28,10 @@ export function EntryFlags({ entry, size = 14, showPlatinum = false }: EntryFlag
           role="img"
           aria-label="Platinum"
           className="inline-flex text-cyan-200"
-          {...bindTooltip(<span className="text-xs font-medium text-cyan-200">Platinum / 100% Completed</span>, SMALL_TOOLTIP)}
+          {...bindTooltip(
+            <span className="text-cyan-200">Platinum / 100% Completed</span>,
+            { variant: "label", tone: "cyan", group: "entry-flags" }
+          )}
         >
           <Trophy size={size} />
         </span>
@@ -40,7 +41,10 @@ export function EntryFlags({ entry, size = 14, showPlatinum = false }: EntryFlag
           role="img"
           aria-label={replayTerm}
           className="inline-flex text-amber-400"
-          {...bindTooltip(<span className="text-xs font-medium text-amber-400">{replayTerm}</span>, SMALL_TOOLTIP)}
+          {...bindTooltip(
+            <span className="text-amber-400">{replayTerm}</span>,
+            { variant: "label", group: "entry-flags" }
+          )}
         >
           <RotateCcw size={size} />
         </span>
@@ -50,7 +54,10 @@ export function EntryFlags({ entry, size = 14, showPlatinum = false }: EntryFlag
           role="img"
           aria-label="Own local copy"
           className="inline-flex text-emerald-400"
-          {...bindTooltip(<span className="text-xs font-medium text-emerald-400">Own Local Copy</span>, SMALL_TOOLTIP)}
+          {...bindTooltip(
+            <span className="text-emerald-400">Own Local Copy</span>,
+            { variant: "label", group: "entry-flags" }
+          )}
         >
           <Check size={size} strokeWidth={2.25} />
         </span>
@@ -60,7 +67,10 @@ export function EntryFlags({ entry, size = 14, showPlatinum = false }: EntryFlag
           role="img"
           aria-label="Subtitles"
           className="inline-flex text-orange-400"
-          {...bindTooltip(<span className="text-xs font-medium text-orange-400">Subtitles</span>, SMALL_TOOLTIP)}
+          {...bindTooltip(
+            <span className="text-orange-400">Subtitles</span>,
+            { variant: "label", group: "entry-flags" }
+          )}
         >
           <Captions size={size} />
         </span>

@@ -29,11 +29,6 @@ interface AwardHomeViewProps {
   onDeleteTemplate: (template: AwardTemplate) => void;
 }
 
-const TOOLTIP_OPTIONS = {
-  width: "content",
-  className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
-} as const;
-
 /**
  * The neutral mount a print sits on when its cover has no palette yet. Kept in
  * step with AwardRow so the year cards and the year view read as one surface.
@@ -199,7 +194,7 @@ export function AwardHomeView({
                     type="button"
                     onClick={() => onDeleteYear(year)}
                     aria-label="Delete empty award year"
-                    {...bindTooltip(<span>Delete empty award year</span>, TOOLTIP_OPTIONS)}
+                    {...bindTooltip("Delete empty award year")}
                     className={cn(
                       "absolute right-2 top-2 rounded-lg bg-black/40 p-1.5 text-white/35 opacity-0 transition-[color,background-color,opacity] duration-150 hover:bg-red-500/10 hover:text-red-400 focus-visible:opacity-100 group-hover:opacity-100",
                       AWARD_FOCUS_RING
@@ -261,7 +256,7 @@ export function AwardHomeView({
                     type="button"
                     onClick={() => onDeleteTemplate(template)}
                     aria-label="Delete award"
-                    {...bindTooltip(<span>Delete award</span>, TOOLTIP_OPTIONS)}
+                    {...bindTooltip("Delete award")}
                     className={cn(
                       "absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/35 opacity-0 transition-[color,background-color,opacity] duration-150 hover:bg-red-500/10 hover:text-red-400 focus-visible:opacity-100 group-hover:opacity-100",
                       AWARD_FOCUS_RING

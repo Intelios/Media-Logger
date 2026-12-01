@@ -150,7 +150,8 @@ export function DayHeatmap({ dailyCompletions, activeYear, onDateClick }: DayHea
                               {day.count} {day.count === 1 ? "entry" : "entries"} · click to open
                             </TooltipDetail>
                           </>
-                        ) : null
+                        ) : null,
+                        { variant: "card", tier: "inspect", group: "stats-day-heatmap" }
                       )}
                       className={cn(
                         "h-3 w-3 rounded-[2px]",

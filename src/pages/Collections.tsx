@@ -380,10 +380,7 @@ export default function CollectionsPage() {
                     e.stopPropagation();
                     setItemToRemove(entry);
                   }}
-                  {...bindTooltip(
-                    <span className="text-xs font-medium text-text">Remove from collection</span>,
-                    { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-                  )}
+                  {...bindTooltip("Remove from collection")}
                   className="w-7 h-7 flex items-center justify-center rounded-full bg-black/50 group-hover:backdrop-blur-sm border border-white/10 hover:bg-rose-500/30 hover:border-rose-400/40 text-white/80 hover:text-rose-200 transition-all opacity-0 group-hover:opacity-100 shadow-sm"
                 >
                   <Trash2 size={13} />

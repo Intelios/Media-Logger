@@ -159,7 +159,8 @@ export function GenresPanel({
                         {genre.perfectCount ? ` · ${genre.perfectCount} perfect` : ""}
                       </TooltipDetail>
                       <TooltipDetail>Click to open these entries</TooltipDetail>
-                    </>
+                    </>,
+                    { variant: "card", tier: "inspect", group: "stats-genres" }
                   )}
                 />
               </div>

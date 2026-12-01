@@ -180,7 +180,7 @@ export function MultiLogDaysPanel({
                 key={day.date}
                 type="button"
                 onClick={() => onDateClick(day.date)}
-                {...bindTooltip(renderDayTooltip(day), { width: 320 })}
+                {...bindTooltip(renderDayTooltip(day), { variant: "card", width: 300, tier: "inspect", group: "stats-multilog-panel" })}
                 className="group flex shrink-0 items-center gap-2.5 rounded-lg border border-white/[0.06] bg-white/[0.02] p-1.5 text-left transition-colors hover:border-white/15 hover:bg-white/[0.06]"
               >
                 <span className="flex w-9 shrink-0 flex-col items-center">
@@ -274,7 +274,7 @@ export function MultiLogDaysPanel({
             .filter((score): score is number => typeof score === "number")
             .slice(0, 10);
           const dimmed = hoveredDate !== null && hoveredDate !== day.date;
-          const tooltipProps = bindTooltip(renderDayTooltip(day), { width: 320 });
+          const tooltipProps = bindTooltip(renderDayTooltip(day), { variant: "card", width: 300, tier: "inspect", group: "stats-multilog-panel" });
 
           return (
             <div

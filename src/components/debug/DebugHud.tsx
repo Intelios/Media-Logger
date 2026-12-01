@@ -243,10 +243,7 @@ export default function DebugHud() {
                   key={targetCorner}
                   type="button"
                   onClick={() => setDebugHudCorner(targetCorner)}
-                  {...bindTooltip(<TooltipTitle>{label}</TooltipTitle>, {
-                    immediate: true,
-                    width: 'content',
-                  })}
+                  {...bindTooltip(label, { group: 'debug-corners' })}
                   className={cn(
                     'rounded-lg p-1.5 text-xs transition',
                     corner === targetCorner
@@ -269,7 +266,6 @@ export default function DebugHud() {
                     <TooltipTitle>Open Debug Workbench</TooltipTitle>
                     <TooltipDetail>Full /debug page (Cmd/Ctrl+Alt+D)</TooltipDetail>
                   </>,
-                  { immediate: true },
                 )}
                 className="rounded-lg p-1.5 text-[var(--color-text-muted)] transition hover:bg-white/10 hover:text-white"
               >
@@ -284,7 +280,6 @@ export default function DebugHud() {
                     <TooltipTitle>Minimize HUD</TooltipTitle>
                     <TooltipDetail>Shortcut: Cmd/Ctrl+Shift+D</TooltipDetail>
                   </>,
-                  { immediate: true },
                 )}
                 className="rounded-lg p-1.5 text-[var(--color-text-muted)] transition hover:bg-white/10 hover:text-white"
               >
@@ -370,12 +365,9 @@ export default function DebugHud() {
                         setDebugIpcPaused(next);
                       }}
                       {...bindTooltip(
-                        <TooltipTitle>
-                          {store.logsPaused || store.ipcPaused
-                            ? 'Resume live capture'
-                            : 'Pause live stream'}
-                        </TooltipTitle>,
-                        { immediate: true, width: 'content' },
+                        store.logsPaused || store.ipcPaused
+                          ? 'Resume live capture'
+                          : 'Pause live stream',
                       )}
                       className="rounded-md bg-white/5 p-1.5 text-[var(--color-text-muted)] hover:bg-white/10 hover:text-white"
                     >
@@ -391,10 +383,7 @@ export default function DebugHud() {
                         clearDebugLogs();
                         clearDebugIpcTraces();
                       }}
-                      {...bindTooltip(<TooltipTitle>Clear feed</TooltipTitle>, {
-                        immediate: true,
-                        width: 'content',
-                      })}
+                      {...bindTooltip('Clear feed')}
                       className="rounded-md bg-white/5 p-1.5 text-[var(--color-text-muted)] hover:bg-white/10 hover:text-white"
                     >
                       <Trash2 size={12} />
@@ -593,9 +582,10 @@ export default function DebugHud() {
                         key={theme.id}
                         type="button"
                         onClick={() => setColorTheme(theme)}
-                        {...bindTooltip(<TooltipTitle>{theme.name}</TooltipTitle>, {
-                          immediate: true,
-                          width: 'content',
+                        {...bindTooltip(theme.name, {
+                          tier: 'inspect',
+                          delay: 200,
+                          group: 'debug-themes',
                         })}
                         style={{ backgroundColor: theme.primary }}
                         className={cn(

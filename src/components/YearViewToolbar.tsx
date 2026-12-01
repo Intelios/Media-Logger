@@ -77,7 +77,6 @@ const STATUS_CONFIG: Record<StatusKey, {
 };
 
 const STATUS_ORDER: StatusKey[] = ["localCopy", "rewatch", "subtitles"];
-const SMALL_TOOLTIP = { width: "content" as const, className: "rounded-lg px-3 py-1.5 whitespace-nowrap" };
 const typeDotClass = (type: string) => getTypeBadgeStyle(type).bg;
 
 interface YearViewToolbarProps {
@@ -183,7 +182,6 @@ export function YearViewToolbar({
             type="button"
             onClick={() => onYearStep(-1)}
             aria-label={`Previous year, ${year - 1}`}
-            {...bindTooltip(<span>{year - 1}</span>, SMALL_TOOLTIP)}
             className="flex h-10 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-white/5 hover:text-white"
           >
             <ChevronLeft size={18} />
@@ -196,7 +194,6 @@ export function YearViewToolbar({
             type="button"
             onClick={() => onYearStep(1)}
             aria-label={`Next year, ${year + 1}`}
-            {...bindTooltip(<span>{year + 1}</span>, SMALL_TOOLTIP)}
             className="flex h-10 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-white/5 hover:text-white"
           >
             <ChevronRight size={18} />
@@ -258,7 +255,7 @@ export function YearViewToolbar({
                       {value === null ? "Showing all · click for Yes" : value ? `${config.yes} · click for No` : `${config.no} · click to clear`}
                     </TooltipDetail>
                   </div>,
-                  { width: "content", className: "rounded-lg px-3 py-2 whitespace-nowrap" }
+                  { variant: "card", width: "content", group: "year-status", className: "whitespace-nowrap" }
                 )}
                 className={cn(
                   "flex h-10 items-center gap-1.5 rounded-[10px] border text-sm font-semibold transition-colors",
@@ -294,7 +291,7 @@ export function YearViewToolbar({
             onClick={onScrollToBottom}
             disabled={!canScrollToBottom}
             aria-label="Scroll to bottom"
-            {...bindTooltip(<span>Scroll to bottom</span>, SMALL_TOOLTIP)}
+            {...bindTooltip("Scroll to bottom")}
             className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-white/[0.08] text-gray-300 transition-colors hover:border-white/20 hover:text-white active:scale-95 disabled:pointer-events-none disabled:opacity-40"
           >
             <ArrowDownToLine size={16} />

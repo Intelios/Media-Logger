@@ -83,7 +83,7 @@ export const ScoresTile = memo(function ScoresTile({
                       {row.count} {row.count === 1 ? "entry" : "entries"} · {share(row.count)}% of rated
                     </TooltipDetail>
                   </>,
-                  { immediate: true }
+                  { variant: "card", tier: "inspect", group: "stats-score-rows" }
                 )}
               >
                 <span
@@ -135,10 +135,6 @@ export const ScoresTile = memo(function ScoresTile({
           type="button"
           disabled={perfectCount === 0}
           onClick={onPerfectClick}
-          {...bindTooltip(<span className="text-xs font-medium text-text">Open every perfect 10</span>, {
-            width: "content",
-            className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
-          })}
           className="group min-w-0 rounded-md text-left disabled:cursor-default"
         >
           <div

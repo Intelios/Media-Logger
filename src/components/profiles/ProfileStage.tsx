@@ -21,7 +21,6 @@ export type ProfileAwardItem = ProfileAwardYearGroup['awards'][number];
 const WALL_TILES = 24;
 /** Past this many awards the last pill becomes "+N more". */
 const MAX_AWARD_PILLS = 5;
-const TOOLTIP = { width: 'content', className: 'rounded-lg px-3 py-1.5 whitespace-nowrap' } as const;
 const UNFOLD_EASE = [0.16, 1, 0.3, 1] as const;
 
 // ── Emblem ───────────────────────────────────────────────────────────────────
@@ -109,7 +108,7 @@ function AwardPill({ award, delay, onOpen }: { award: ProfileAwardItem; delay: n
       type="button"
       onClick={() => onOpen(award.entry)}
       aria-label={`${award.categoryName} ${award.year}, ${award.entry.name}`}
-      {...bindTooltip(<span>{award.entry.name}{credit} · {award.year}</span>, TOOLTIP)}
+      {...bindTooltip(`${award.entry.name}${credit} · ${award.year}`, { group: 'profile-awards' })}
       className="profile-award-pill profile-pop"
       style={riseStyle(delay)}
     >
@@ -268,7 +267,6 @@ export function ProfileStage({
         aria-label="Profile options"
         aria-haspopup="menu"
         aria-expanded={optionsMenu.open}
-        {...bindTooltip(<span>Profile options</span>, TOOLTIP)}
         className="profile-glass-btn absolute right-6 top-6 z-20"
       >
         <MoreHorizontal size={18} />
@@ -283,7 +281,7 @@ export function ProfileStage({
             type="button"
             onClick={profile.image_url ? imageMenu.toggle : onAddImage}
             aria-label={profile.image_url ? 'Change image or framing' : 'Add an image'}
-            {...bindTooltip(<span>{profile.image_url ? 'Change image or framing' : 'Add an image'}</span>, TOOLTIP)}
+            {...bindTooltip(profile.image_url ? 'Change image or framing' : 'Add an image')}
             className="profile-emblem-camera"
           >
             <Camera size={14} />
@@ -323,7 +321,6 @@ export function ProfileStage({
                   onClick={onToggleHistory}
                   aria-expanded={historyOpen}
                   aria-label={`Average ${average.toFixed(1)} out of 10. ${historyOpen ? 'Hide' : 'Show'} AVG history`}
-                  {...bindTooltip(<span>{historyOpen ? 'Hide AVG history' : 'AVG history'}</span>, TOOLTIP)}
                   className={cn('profile-stat is-button', historyOpen && 'is-open')}
                 >
                   {averageBody}
@@ -340,7 +337,6 @@ export function ProfileStage({
                 type="button"
                 onClick={onOpenAwards}
                 aria-label={`${awards.length} awards. Show all`}
-                {...bindTooltip(<span>All awards</span>, TOOLTIP)}
                 className="profile-stat is-button"
               >
                 <span className="profile-stat-value"><CountUp value={awards.length} /></span>

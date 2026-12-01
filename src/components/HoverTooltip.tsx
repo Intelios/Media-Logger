@@ -15,24 +15,46 @@ import {
 import { createPortal } from "react-dom";
 
 const TOOLTIP_ID = "media-logger-hover-tooltip";
-const TOOLTIP_GAP = 8;
-const DEFAULT_TOOLTIP_WIDTH = 210;
+const VIEWPORT_PAD = 8;
+const DEFAULT_VERTICAL_OFFSET = 8;
+const DEFAULT_HORIZONTAL_OFFSET = 10;
+const DEFAULT_CARD_WIDTH = 220;
 
-// Long enough that sweeping the pointer across the UI doesn't flash labels,
-// short enough that a deliberate hover still feels answered. Once one tooltip
-// has been open the pointer is "warm", and the next one skips the wait.
-const SHOW_DELAY_MS = 380;
-const WARM_WINDOW_MS = 800;
-const EXIT_MS = 110;
+// Chrome buttons stay quiet during casual pointer travel, whereas inspection
+// surfaces (charts, heatmaps, shelf spines) open sooner and scrub instantly
+// between siblings that declare the same `group`.
+const CHROME_SHOW_DELAY_MS = 650;
+const INSPECT_SHOW_DELAY_MS = 200;
+const CHROME_GROUP_WARM_DELAY_MS = 140;
+const CHROME_GROUP_WARM_WINDOW_MS = 450;
+const INSPECT_GROUP_WARM_WINDOW_MS = 500;
+const EXIT_MS = 90;
+
+export type TooltipVariant = "label" | "card";
+export type TooltipSide = "top" | "bottom" | "left" | "right";
+export type TooltipTier = "chrome" | "inspect";
+export type TooltipTone = "default" | "amber" | "cyan";
 
 export interface HoverTooltipOptions {
+  variant?: TooltipVariant;
   width?: number | "content";
+  side?: TooltipSide;
+  offset?: number;
+  tier?: TooltipTier;
+  delay?: number;
+  group?: string;
+  shortcut?: string;
+  tone?: TooltipTone;
   className?: string;
   style?: CSSProperties;
-  /** Skip the shared show delay. For dense surfaces where the pointer is
-   *  already choosing between neighbouring targets, the wait reads as a
-   *  missed hover rather than as restraint. */
-  immediate?: boolean;
+}
+
+export interface HoverTooltipBinding {
+  "aria-describedby"?: string;
+  onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
+  onPointerLeave: (event: PointerEvent<HTMLElement>) => void;
+  onFocus: (event: FocusEvent<HTMLElement>) => void;
+  onBlur: (event: FocusEvent<HTMLElement>) => void;
 }
 
 interface ActiveTooltip {
@@ -46,7 +68,7 @@ interface HoverTooltipController {
     anchor: HTMLElement,
     content: ReactNode,
     options?: HoverTooltipOptions,
-    immediate?: boolean
+    fromKeyboard?: boolean
   ) => void;
   hideTooltip: (anchor?: HTMLElement) => void;
 }
@@ -54,7 +76,76 @@ interface HoverTooltipController {
 interface TooltipPosition {
   left: number;
   top: number;
-  below: boolean;
+  side: TooltipSide;
+}
+
+const SIDE_MOTION: Record<TooltipSide, { shiftX: string; shiftY: string; origin: string }> = {
+  top: { shiftX: "0px", shiftY: "4px", origin: "50% 100%" },
+  bottom: { shiftX: "0px", shiftY: "-4px", origin: "50% 0%" },
+  right: { shiftX: "-5px", shiftY: "0px", origin: "0% 50%" },
+  left: { shiftX: "5px", shiftY: "0px", origin: "100% 50%" },
+};
+
+const TONE_CLASS: Record<TooltipTone, string> = {
+  default: "",
+  amber: "glass-tooltip--amber",
+  cyan: "glass-tooltip--cyan",
+};
+
+function resolveVariant(content: ReactNode, options: HoverTooltipOptions): TooltipVariant {
+  if (options.variant) return options.variant;
+  if (typeof content === "string" || options.width === "content" || options.shortcut !== undefined) {
+    return "label";
+  }
+  return "card";
+}
+
+function computeTooltipPosition(
+  anchorRect: DOMRect,
+  tooltipRect: DOMRect,
+  preferredSide: TooltipSide,
+  offset: number
+): TooltipPosition {
+  const maxLeft = Math.max(VIEWPORT_PAD, window.innerWidth - tooltipRect.width - VIEWPORT_PAD);
+  const maxTop = Math.max(VIEWPORT_PAD, window.innerHeight - tooltipRect.height - VIEWPORT_PAD);
+
+  if (preferredSide === "left" || preferredSide === "right") {
+    const spaceRight = window.innerWidth - anchorRect.right - VIEWPORT_PAD;
+    const spaceLeft = anchorRect.left - VIEWPORT_PAD;
+    const needed = tooltipRect.width + offset;
+
+    let side: TooltipSide = preferredSide;
+    if (preferredSide === "right" && spaceRight < needed && spaceLeft > spaceRight) {
+      side = "left";
+    } else if (preferredSide === "left" && spaceLeft < needed && spaceRight > spaceLeft) {
+      side = "right";
+    }
+
+    const rawLeft =
+      side === "right" ? anchorRect.right + offset : anchorRect.left - tooltipRect.width - offset;
+    const left = Math.max(VIEWPORT_PAD, Math.min(rawLeft, maxLeft));
+    const centeredTop = anchorRect.top + anchorRect.height / 2 - tooltipRect.height / 2;
+    const top = Math.max(VIEWPORT_PAD, Math.min(centeredTop, maxTop));
+    return { left, top, side };
+  }
+
+  const spaceAbove = anchorRect.top - VIEWPORT_PAD;
+  const spaceBelow = window.innerHeight - anchorRect.bottom - VIEWPORT_PAD;
+  const needed = tooltipRect.height + offset;
+
+  let side: TooltipSide = preferredSide;
+  if (preferredSide === "top" && spaceAbove < needed && spaceBelow > spaceAbove) {
+    side = "bottom";
+  } else if (preferredSide === "bottom" && spaceBelow < needed && spaceAbove > spaceBelow) {
+    side = "top";
+  }
+
+  const rawTop =
+    side === "bottom" ? anchorRect.bottom + offset : anchorRect.top - tooltipRect.height - offset;
+  const top = Math.max(VIEWPORT_PAD, Math.min(rawTop, maxTop));
+  const centeredLeft = anchorRect.left + anchorRect.width / 2 - tooltipRect.width / 2;
+  const left = Math.max(VIEWPORT_PAD, Math.min(centeredLeft, maxLeft));
+  return { left, top, side };
 }
 
 const HoverTooltipContext = createContext<HoverTooltipController | null>(null);
@@ -62,7 +153,15 @@ const HoverTooltipContext = createContext<HoverTooltipController | null>(null);
 function TooltipBubble({ active, closing }: { active: ActiveTooltip; closing: boolean }) {
   const tooltipRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<TooltipPosition | null>(null);
-  const width = active.options.width ?? DEFAULT_TOOLTIP_WIDTH;
+  const variant = resolveVariant(active.content, active.options);
+  const width = active.options.width ?? (variant === "label" ? "content" : DEFAULT_CARD_WIDTH);
+  const preferredSide = active.options.side ?? "top";
+  const offset =
+    active.options.offset ??
+    (preferredSide === "left" || preferredSide === "right"
+      ? DEFAULT_HORIZONTAL_OFFSET
+      : DEFAULT_VERTICAL_OFFSET);
+  const tone = active.options.tone ?? "default";
 
   useLayoutEffect(() => {
     setPosition(null);
@@ -71,41 +170,41 @@ function TooltipBubble({ active, closing }: { active: ActiveTooltip; closing: bo
 
     const anchorRect = active.anchor.getBoundingClientRect();
     const tooltipRect = tooltip.getBoundingClientRect();
-    const maxLeft = Math.max(TOOLTIP_GAP, window.innerWidth - tooltipRect.width - TOOLTIP_GAP);
-    const centeredLeft = anchorRect.left + anchorRect.width / 2 - tooltipRect.width / 2;
-    const left = Math.max(TOOLTIP_GAP, Math.min(centeredLeft, maxLeft));
-    const placeBelow = anchorRect.top < tooltipRect.height + TOOLTIP_GAP;
-    const preferredTop = placeBelow
-      ? anchorRect.bottom + TOOLTIP_GAP
-      : anchorRect.top - tooltipRect.height - TOOLTIP_GAP;
-    const maxTop = Math.max(TOOLTIP_GAP, window.innerHeight - tooltipRect.height - TOOLTIP_GAP);
-    const top = Math.max(TOOLTIP_GAP, Math.min(preferredTop, maxTop));
+    setPosition(computeTooltipPosition(anchorRect, tooltipRect, preferredSide, offset));
+  }, [active, preferredSide, offset]);
 
-    setPosition({ left, top, below: placeBelow });
-  }, [active]);
+  const motion = SIDE_MOTION[position?.side ?? preferredSide];
+  const variantClass = variant === "label" ? "hover-tooltip--label" : "hover-tooltip--card";
+  const toneClass = TONE_CLASS[tone];
+  const shortcut = active.options.shortcut;
 
   return createPortal(
     <div
       id={TOOLTIP_ID}
       ref={tooltipRef}
       role="tooltip"
-      className={`hover-tooltip glass-tooltip pointer-events-none fixed z-[9999] ${closing ? "is-closing" : ""} ${active.options.className ?? "rounded-xl px-3 py-2"}`}
+      className={`hover-tooltip glass-tooltip pointer-events-none fixed z-[9999] ${variantClass} ${toneClass} ${closing ? "is-closing" : ""} ${active.options.className ?? ""}`}
       style={
         {
-          ...active.options.style,
           left: position?.left ?? 0,
           top: position?.top ?? 0,
           width: width === "content" ? "max-content" : width,
-          maxWidth: `calc(100vw - ${TOOLTIP_GAP * 2}px)`,
           visibility: position ? "visible" : "hidden",
-          // The bubble rises towards its anchor when it sits below it, and
-          // settles down onto it when it sits above.
-          "--tooltip-shift": position?.below ? "-4px" : "4px",
-          "--tooltip-origin": position?.below ? "50% 0%" : "50% 100%",
+          "--tooltip-shift-x": motion.shiftX,
+          "--tooltip-shift-y": motion.shiftY,
+          "--tooltip-origin": motion.origin,
+          ...active.options.style,
         } as CSSProperties
       }
     >
-      {active.content}
+      {shortcut ? (
+        <span className="inline-flex items-center gap-2">
+          <span>{active.content}</span>
+          <TooltipShortcut>{shortcut}</TooltipShortcut>
+        </span>
+      ) : (
+        active.content
+      )}
     </div>,
     document.body
   );
@@ -113,16 +212,24 @@ function TooltipBubble({ active, closing }: { active: ActiveTooltip; closing: bo
 
 export function HoverTooltipProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState<ActiveTooltip | null>(null);
+  const [pending, setPending] = useState(false);
   const [closing, setClosing] = useState(false);
+
   const activeRef = useRef<ActiveTooltip | null>(null);
+  const pendingAnchorRef = useRef<HTMLElement | null>(null);
+  const suppressedAnchorRef = useRef<HTMLElement | null>(null);
+  const lastGroupRef = useRef<{ group: string; shownAt: number } | null>(null);
   const showTimer = useRef<number | null>(null);
   const exitTimer = useRef<number | null>(null);
-  const lastShownAt = useRef(0);
 
   const clearShowTimer = useCallback(() => {
     if (showTimer.current !== null) {
       window.clearTimeout(showTimer.current);
       showTimer.current = null;
+    }
+    if (pendingAnchorRef.current !== null) {
+      pendingAnchorRef.current = null;
+      setPending(false);
     }
   }, []);
 
@@ -135,13 +242,18 @@ export function HoverTooltipProvider({ children }: { children: ReactNode }) {
 
   const showNow = useCallback(
     (tooltip: ActiveTooltip) => {
+      clearShowTimer();
       clearExitTimer();
       activeRef.current = tooltip;
-      lastShownAt.current = Date.now();
+      if (tooltip.options.group) {
+        lastGroupRef.current = { group: tooltip.options.group, shownAt: Date.now() };
+      } else {
+        lastGroupRef.current = null;
+      }
       setClosing(false);
       setActive(tooltip);
     },
-    [clearExitTimer]
+    [clearExitTimer, clearShowTimer]
   );
 
   const dismissNow = useCallback(() => {
@@ -157,37 +269,75 @@ export function HoverTooltipProvider({ children }: { children: ReactNode }) {
       anchor: HTMLElement,
       content: ReactNode,
       options: HoverTooltipOptions = {},
-      immediate = false
+      fromKeyboard = false
     ) => {
       if (content === null || content === undefined || content === false) return;
+      if (!fromKeyboard && suppressedAnchorRef.current === anchor) return;
+
       clearShowTimer();
+      const tooltip: ActiveTooltip = { anchor, content, options };
 
-      const tooltip = { anchor, content, options };
-      const warm =
-        immediate ||
-        options.immediate ||
-        activeRef.current !== null ||
-        Date.now() - lastShownAt.current < WARM_WINDOW_MS;
-
-      if (warm) {
+      if (fromKeyboard) {
         showNow(tooltip);
         return;
       }
 
+      const tier: TooltipTier = options.tier ?? "chrome";
+      const group = options.group;
+      const warmWindow =
+        tier === "inspect" ? INSPECT_GROUP_WARM_WINDOW_MS : CHROME_GROUP_WARM_WINDOW_MS;
+      const sameActiveGroup = Boolean(group && activeRef.current?.options.group === group);
+      const withinWarmWindow = Boolean(
+        group &&
+          lastGroupRef.current &&
+          lastGroupRef.current.group === group &&
+          Date.now() - lastGroupRef.current.shownAt < warmWindow
+      );
+      const groupWarm = sameActiveGroup || withinWarmWindow;
+
+      let delayMs: number;
+      if (groupWarm) {
+        delayMs = tier === "inspect" ? 0 : CHROME_GROUP_WARM_DELAY_MS;
+      } else {
+        delayMs =
+          options.delay ?? (tier === "inspect" ? INSPECT_SHOW_DELAY_MS : CHROME_SHOW_DELAY_MS);
+      }
+
+      if (delayMs <= 0) {
+        showNow(tooltip);
+        return;
+      }
+
+      pendingAnchorRef.current = anchor;
+      setPending(true);
       showTimer.current = window.setTimeout(() => {
         showTimer.current = null;
+        pendingAnchorRef.current = null;
+        setPending(false);
+        if (!anchor.isConnected) return;
         showNow(tooltip);
-      }, SHOW_DELAY_MS);
+      }, delayMs);
     },
     [clearShowTimer, showNow]
   );
 
   const hideTooltip = useCallback(
     (anchor?: HTMLElement) => {
-      clearShowTimer();
+      if (anchor && suppressedAnchorRef.current === anchor) {
+        suppressedAnchorRef.current = null;
+      }
+
+      if (!anchor || pendingAnchorRef.current === anchor) {
+        clearShowTimer();
+      }
 
       const current = activeRef.current;
       if (!current || (anchor && current.anchor !== anchor)) return;
+
+      if (current.options.group) {
+        lastGroupRef.current = { group: current.options.group, shownAt: Date.now() };
+      }
+
       // A detached anchor never animates out — it simply goes.
       if (!current.anchor.isConnected) {
         dismissNow();
@@ -208,17 +358,58 @@ export function HoverTooltipProvider({ children }: { children: ReactNode }) {
 
   useEffect(
     () => () => {
-      clearShowTimer();
-      clearExitTimer();
+      if (showTimer.current !== null) window.clearTimeout(showTimer.current);
+      if (exitTimer.current !== null) window.clearTimeout(exitTimer.current);
     },
-    [clearShowTimer, clearExitTimer]
+    []
   );
+
+  const hasActivity = active !== null || pending;
+
+  useEffect(() => {
+    if (!hasActivity) return;
+
+    const handlePointerDown = (event: globalThis.PointerEvent) => {
+      // Pressing a hovered control should kill its tooltip immediately and keep it
+      // suppressed until the pointer leaves, so opened menus/dialogs stay clear.
+      const currentAnchor = activeRef.current?.anchor ?? pendingAnchorRef.current;
+      if (currentAnchor && event.target instanceof Node && currentAnchor.contains(event.target)) {
+        suppressedAnchorRef.current = currentAnchor;
+      }
+      dismissNow();
+    };
+
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.key === "Shift" ||
+        event.key === "Control" ||
+        event.key === "Alt" ||
+        event.key === "Meta"
+      ) {
+        return;
+      }
+      dismissNow();
+    };
+
+    window.addEventListener("pointerdown", handlePointerDown, true);
+    window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("scroll", dismissNow, true);
+    window.addEventListener("wheel", dismissNow, { passive: true });
+    window.addEventListener("resize", dismissNow);
+    window.addEventListener("blur", dismissNow);
+
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown, true);
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("scroll", dismissNow, true);
+      window.removeEventListener("wheel", dismissNow);
+      window.removeEventListener("resize", dismissNow);
+      window.removeEventListener("blur", dismissNow);
+    };
+  }, [hasActivity, dismissNow]);
 
   useEffect(() => {
     if (!active) return;
-
-    window.addEventListener("scroll", dismissNow, true);
-    window.addEventListener("resize", dismissNow);
 
     // The anchor can be unmounted while its tooltip is open — stepping to
     // another award year remounts the view the button sits in — and a node
@@ -229,11 +420,7 @@ export function HoverTooltipProvider({ children }: { children: ReactNode }) {
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
-    return () => {
-      window.removeEventListener("scroll", dismissNow, true);
-      window.removeEventListener("resize", dismissNow);
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, [active, dismissNow]);
 
   const controller = useMemo(
@@ -256,24 +443,39 @@ export function useHoverTooltip() {
   }
 
   const bindTooltip = useCallback(
-    (content: ReactNode, options?: HoverTooltipOptions) => ({
-      "aria-describedby": TOOLTIP_ID,
-      onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-        controller.showTooltip(event.currentTarget, content, options);
-      },
-      onPointerLeave: (event: PointerEvent<HTMLElement>) => {
-        controller.hideTooltip(event.currentTarget);
-      },
-      onFocus: (event: FocusEvent<HTMLElement>) => {
-        // Keyboard focus only: a click that happens to focus a button already
-        // showed (or explained) it, and shouldn't pop a label over the control.
-        if (!event.currentTarget.matches(":focus-visible")) return;
-        controller.showTooltip(event.currentTarget, content, options, true);
-      },
-      onBlur: (event: FocusEvent<HTMLElement>) => {
-        controller.hideTooltip(event.currentTarget);
-      },
-    }),
+    (content: ReactNode, options?: HoverTooltipOptions): HoverTooltipBinding => {
+      if (content === null || content === undefined || content === false) {
+        return {
+          onPointerEnter: () => {},
+          onPointerLeave: (event: PointerEvent<HTMLElement>) => {
+            controller.hideTooltip(event.currentTarget);
+          },
+          onFocus: () => {},
+          onBlur: (event: FocusEvent<HTMLElement>) => {
+            controller.hideTooltip(event.currentTarget);
+          },
+        };
+      }
+
+      return {
+        "aria-describedby": TOOLTIP_ID,
+        onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+          controller.showTooltip(event.currentTarget, content, options);
+        },
+        onPointerLeave: (event: PointerEvent<HTMLElement>) => {
+          controller.hideTooltip(event.currentTarget);
+        },
+        onFocus: (event: FocusEvent<HTMLElement>) => {
+          // Keyboard focus only: a click that happens to focus a button already
+          // showed (or explained) it, and shouldn't pop a label over the control.
+          if (!event.currentTarget.matches(":focus-visible")) return;
+          controller.showTooltip(event.currentTarget, content, options, true);
+        },
+        onBlur: (event: FocusEvent<HTMLElement>) => {
+          controller.hideTooltip(event.currentTarget);
+        },
+      };
+    },
     [controller]
   );
 
@@ -286,9 +488,13 @@ export function useHoverTooltip() {
 }
 
 export function TooltipTitle({ children }: { children: ReactNode }) {
-  return <div className="text-[13px] font-semibold leading-tight text-text">{children}</div>;
+  return <div className="text-[12.5px] font-semibold leading-tight text-white">{children}</div>;
 }
 
 export function TooltipDetail({ children }: { children: ReactNode }) {
-  return <div className="mt-0.5 text-[12px] leading-snug text-text-muted">{children}</div>;
+  return <div className="mt-0.5 text-[11.5px] leading-snug text-white/60">{children}</div>;
+}
+
+export function TooltipShortcut({ children }: { children: ReactNode }) {
+  return <kbd className="hover-tooltip-kbd">{children}</kbd>;
 }

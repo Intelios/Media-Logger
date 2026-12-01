@@ -361,7 +361,12 @@ export const CompletionsTile = memo(function CompletionsTile({
               aria-pressed={bucket.key === selectedKey}
               onClick={() => onPickKey(bucket.key)}
               {...withHover(
-                bindTooltip(renderTooltip(bucket, index), { immediate: true, width: 210 }),
+                bindTooltip(renderTooltip(bucket, index), {
+                  variant: "card",
+                  width: 210,
+                  tier: "inspect",
+                  group: "stats-completions",
+                }),
                 () => onHoverKey(bucket.key),
                 () => undefined
               )}
@@ -434,7 +439,7 @@ export const CompletionsTile = memo(function CompletionsTile({
                     {item.avgScore !== undefined ? ` · avg ${item.avgScore.toFixed(1)}` : ""}
                   </TooltipDetail>
                 </>,
-                { immediate: true }
+                { variant: "card", tier: "inspect", group: "stats-types" }
               )}
             />
           ))}

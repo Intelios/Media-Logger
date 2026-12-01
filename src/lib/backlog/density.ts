@@ -23,12 +23,5 @@ export const BACKLOG_DENSITY_LABELS: Record<BacklogDensity, string> = {
   covers: 'Covers',
 };
 
-/** Hover hint for the density control, so the trade-off isn't guesswork. */
-export const BACKLOG_DENSITY_HINTS: Record<BacklogDensity, string> = {
-  spines: 'Colour only — the most items per shelf',
-  strips: 'Cover art printed down each spine',
-  covers: 'Cases turned face-out — fewer per shelf',
-};
-
 export const isBacklogDensity = (value: unknown): value is BacklogDensity =>
   typeof value === 'string' && (BACKLOG_DENSITIES as readonly string[]).includes(value);

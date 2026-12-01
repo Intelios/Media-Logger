@@ -52,8 +52,6 @@ const CARD_LIGHT = [
   { bit: LIGHT_FROM.bottomRight, className: "card-light-corner card-light-from-bottom-right", edge: false },
 ] as const;
 
-const SMALL_TOOLTIP = { width: "content" as const, className: "rounded-lg px-3 py-1.5 whitespace-nowrap" };
-
 interface MediaCardPosterProps {
   entry: MediaEntry | EntryCardSummary;
   awards: MediaAward[];
@@ -232,22 +230,15 @@ export function MediaCardPoster({
             )}
           >
             {hasPlatinum && (
-              <div
-                {...bindTooltip(
-                  <span className="text-xs font-medium text-cyan-200">Platinum / 100% Completed</span>,
-                  { ...SMALL_TOOLTIP, style: { borderColor: "color-mix(in srgb, #67e8f9 40%, var(--color-border))" } },
-                )}
+              <span
+                className="relative inline-flex items-center gap-[5px] overflow-hidden rounded-full px-[9px] py-1 text-[9.5px] font-extrabold tracking-[0.08em] text-slate-900 shadow-[0_4px_14px_rgba(34,211,238,0.35)]"
+                style={{ background: PLATINUM_CHIP }}
               >
-                <span
-                  className="relative inline-flex items-center gap-[5px] overflow-hidden rounded-full px-[9px] py-1 text-[9.5px] font-extrabold tracking-[0.08em] text-slate-900 shadow-[0_4px_14px_rgba(34,211,238,0.35)]"
-                  style={{ background: PLATINUM_CHIP }}
-                >
-                  <Trophy size={11} strokeWidth={2.25} />
-                  PLATINUM
-                  {/* Catches the same sweep as the foil */}
-                  <span aria-hidden className="platinum-sweep platinum-sweep-shine" />
-                </span>
-              </div>
+                <Trophy size={11} strokeWidth={2.25} />
+                PLATINUM
+                {/* Catches the same sweep as the foil */}
+                <span aria-hidden className="platinum-sweep platinum-sweep-shine" />
+              </span>
             )}
             {hasAwards && (
               <div
@@ -268,11 +259,7 @@ export function MediaCardPoster({
                       ))}
                     </ul>
                   </div>,
-                  {
-                    width: 192,
-                    className: "rounded-xl p-3",
-                    style: { borderColor: "color-mix(in srgb, #f59e0b 30%, var(--color-border))" },
-                  },
+                  { variant: "card", width: 204, tone: "amber" },
                 )}
               >
                 <span className="inline-flex max-w-[min(150px,100%)] cursor-pointer items-center gap-[5px] rounded-full bg-amber-400 px-[9px] py-1 text-[10px] font-bold text-amber-950 shadow-[0_4px_14px_rgba(245,158,11,0.4)]">
@@ -372,7 +359,6 @@ export function MediaCardPoster({
             entry.parent_name ? (
               <button
                 type="button"
-                {...bindTooltip(<span>Jump to base game card in Year View</span>, SMALL_TOOLTIP)}
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -423,7 +409,7 @@ export function MediaCardPoster({
                         ))}
                       </div>
                     </div>,
-                    { width: "content", className: "min-w-[120px] rounded-xl p-3" },
+                    { variant: "card", width: "content", className: "min-w-[132px]" },
                   )}
                 >
                   <span className="cursor-pointer rounded-md border border-white/20 px-[7px] py-[3px] text-[10px] font-semibold text-white/75 transition-colors hover:text-white">
@@ -460,10 +446,6 @@ export function MediaCardPoster({
                 {hasExpansions && (
                   <button
                     type="button"
-                    {...bindTooltip(
-                      <span>{expansionCount} expansion{expansionCount === 1 ? "" : "s"} logged for this game</span>,
-                      SMALL_TOOLTIP,
-                    )}
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -483,7 +465,7 @@ export function MediaCardPoster({
                     role="img"
                     aria-label={replayTerm}
                     className="inline-flex text-amber-400"
-                    {...bindTooltip(<span className="text-xs font-medium text-amber-400">{replayTerm}</span>, SMALL_TOOLTIP)}
+                    {...bindTooltip(<span className="text-amber-400">{replayTerm}</span>, { variant: "label", group: "card-flags" })}
                   >
                     <RotateCcw size={14} />
                   </span>
@@ -493,7 +475,7 @@ export function MediaCardPoster({
                     role="img"
                     aria-label="Own local copy"
                     className="inline-flex text-emerald-400"
-                    {...bindTooltip(<span className="text-xs font-medium text-emerald-400">Own Local Copy</span>, SMALL_TOOLTIP)}
+                    {...bindTooltip(<span className="text-emerald-400">Own Local Copy</span>, { variant: "label", group: "card-flags" })}
                   >
                     <Check size={14} strokeWidth={2.25} />
                   </span>
@@ -503,7 +485,7 @@ export function MediaCardPoster({
                     role="img"
                     aria-label="Subtitles"
                     className="inline-flex text-orange-400"
-                    {...bindTooltip(<span className="text-xs font-medium text-orange-400">Subtitles</span>, SMALL_TOOLTIP)}
+                    {...bindTooltip(<span className="text-orange-400">Subtitles</span>, { variant: "label", group: "card-flags" })}
                   >
                     <Captions size={14} />
                   </span>

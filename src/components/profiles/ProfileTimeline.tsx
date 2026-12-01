@@ -20,7 +20,6 @@ type TimelineRow =
 
 const SINGLE_COLUMN = { base: 1 } as const;
 const ROW_GAP = 10;
-const TOOLTIP = { width: 'content', className: 'rounded-lg px-3 py-1.5 whitespace-nowrap' } as const;
 
 const yearOf = (entry: MediaEntry) => entry.completion_date?.slice(0, 4) || 'Undated';
 const getRowKey = (row: TimelineRow) => (row.kind === 'year' ? `year:${row.year}` : `entry:${row.entry.id}`);
@@ -71,7 +70,7 @@ function TimelineEntry({
               <span
                 role="img"
                 aria-label={getReplayTerm(entry.entry_type).label}
-                {...bindTooltip(<span>{getReplayTerm(entry.entry_type).label}</span>, TOOLTIP)}
+                {...bindTooltip(getReplayTerm(entry.entry_type).label)}
                 className="shrink-0 text-amber-400"
               >
                 <RotateCcw size={15} />

@@ -45,12 +45,7 @@ export function EraAssignMenu({ eras, currentEraId, onAssign }: EraAssignMenuPro
         ref={buttonRef}
         type="button"
         onClick={(e) => { e.stopPropagation(); open ? setOpen(false) : openMenu(); }}
-        {...bindTooltip(
-          <span className="text-xs font-medium text-text">
-            {current ? `Era: ${current.name}` : "Assign to era"}
-          </span>,
-          { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-        )}
+        {...bindTooltip(current ? `Era: ${current.name}` : "Assign to era")}
         className={cn(
           "w-7 h-7 flex items-center justify-center rounded-full transition-all shadow-sm",
           open ? "opacity-100" : "opacity-0 group-hover:opacity-100",

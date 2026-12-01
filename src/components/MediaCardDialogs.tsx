@@ -350,8 +350,8 @@ export default function MediaCardDialogs({
                     {duplicate.entry_type?.toLowerCase().includes("game") && duplicate.is_platinum === 1 && (
                       <div
                         {...bindTooltip(
-                          <span className="text-xs font-medium text-cyan-200">Platinum / 100%</span>,
-                          { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
+                          <span className="text-cyan-200">Platinum / 100%</span>,
+                          { variant: "label", tone: "cyan", group: "duplicate-flags" }
                         )}
                         className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-400/30 to-cyan-400/30 border border-cyan-300 flex items-center justify-center"
                       >
@@ -361,8 +361,8 @@ export default function MediaCardDialogs({
                     {duplicate.is_rewatch === 1 && (
                       <div
                         {...bindTooltip(
-                          <span className="text-xs font-medium text-amber-400">{getReplayTerm(duplicate.entry_type).label}</span>,
-                          { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
+                          <span className="text-amber-400">{getReplayTerm(duplicate.entry_type).label}</span>,
+                          { variant: "label", group: "duplicate-flags" }
                         )}
                         className="w-7 h-7 rounded-full bg-amber-500/20 border border-amber-500 flex items-center justify-center"
                       >
@@ -372,8 +372,8 @@ export default function MediaCardDialogs({
                     {duplicate.own_local_copy === 1 && (
                       <div
                         {...bindTooltip(
-                          <span className="text-xs font-medium text-emerald-400">Local Copy</span>,
-                          { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
+                          <span className="text-emerald-400">Local Copy</span>,
+                          { variant: "label", group: "duplicate-flags" }
                         )}
                         className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500 flex items-center justify-center"
                       >
@@ -383,8 +383,8 @@ export default function MediaCardDialogs({
                     {duplicate.has_subtitles === 1 && (
                       <div
                         {...bindTooltip(
-                          <span className="text-xs font-medium text-orange-400">Subtitles</span>,
-                          { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
+                          <span className="text-orange-400">Subtitles</span>,
+                          { variant: "label", group: "duplicate-flags" }
                         )}
                         className="w-7 h-7 rounded-full bg-orange-500/20 border border-orange-500 flex items-center justify-center"
                       >

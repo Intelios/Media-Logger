@@ -1255,10 +1255,11 @@ export default function Settings() {
                                             onClick={() => handleColorThemeChange(theme)}
                                             className={`color-swatch ${colorTheme.id === theme.id ? 'selected' : ''}`}
                                             style={{ background: theme.previewGradient }}
-                                            {...bindTooltip(
-                                                <span>{theme.name}</span>,
-                                                { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-                                            )}
+                                            {...bindTooltip(theme.name, {
+                                                tier: "inspect",
+                                                delay: 240,
+                                                group: "settings-themes",
+                                            })}
                                             aria-label={`Select ${theme.name} theme`}
                                         />
                                     ))}

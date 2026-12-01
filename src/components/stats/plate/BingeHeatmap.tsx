@@ -92,7 +92,8 @@ export function BingeHeatmap({
                             {isBingeDay ? " · click to locate below" : ""}
                           </TooltipDetail>
                         </>
-                      ) : null
+                      ) : null,
+                      { variant: "card", tier: "inspect", group: "stats-binge-heatmap" }
                     );
 
                     return (

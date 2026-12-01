@@ -116,6 +116,7 @@ export function ReplayColumn({
                         : `${count} ${count === 1 ? "completion" : "completions"}`}
                     </TooltipDetail>
                   </>,
+                  { variant: "card", tier: "inspect", group: "review-months" },
                 )}
                 className={cn(
                   "flex h-[30px] items-center justify-center rounded-[7px] text-[11px] transition-colors",

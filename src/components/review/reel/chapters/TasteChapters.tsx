@@ -286,6 +286,7 @@ export function ConstellationChapter({ data }: { data: ConstellationData }) {
                     {node.avgScore != null ? ` · ${node.avgScore.toFixed(1)} avg` : ""}
                   </TooltipDetail>
                 </>,
+                { variant: "card", tier: "inspect", group: "review-taste" },
               )}
             />
             {node.labelled && (

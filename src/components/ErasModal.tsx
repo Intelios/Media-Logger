@@ -131,10 +131,7 @@ export function ErasModal({ isOpen, eras, onClose, onSave }: ErasModalProps) {
                   <label
                     className="relative w-9 h-9 rounded-full cursor-pointer border border-white/20 shadow-md shrink-0 overflow-hidden"
                     style={{ background: era.color }}
-                    {...bindTooltip(
-                      <span>Choose color</span>,
-                      { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-                    )}
+                    {...bindTooltip("Choose color")}
                   >
                     <input
                       type="color"
@@ -158,10 +155,7 @@ export function ErasModal({ isOpen, eras, onClose, onSave }: ErasModalProps) {
                       onClick={() => moveEra(index, -1)}
                       disabled={index === 0}
                       className="p-1 text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      {...bindTooltip(
-                        <span>Move up</span>,
-                        { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-                      )}
+                      {...bindTooltip("Move up")}
                     >
                       <ChevronUp size={16} />
                     </button>
@@ -169,10 +163,7 @@ export function ErasModal({ isOpen, eras, onClose, onSave }: ErasModalProps) {
                       onClick={() => moveEra(index, 1)}
                       disabled={index === localEras.length - 1}
                       className="p-1 text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      {...bindTooltip(
-                        <span>Move down</span>,
-                        { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-                      )}
+                      {...bindTooltip("Move down")}
                     >
                       <ChevronDown size={16} />
                     </button>
@@ -182,10 +173,7 @@ export function ErasModal({ isOpen, eras, onClose, onSave }: ErasModalProps) {
                   <button
                     onClick={() => removeEra(era.id)}
                     className="p-2 text-gray-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
-                    {...bindTooltip(
-                      <span>Delete era</span>,
-                      { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-                    )}
+                    {...bindTooltip("Delete era")}
                   >
                     <Trash2 size={16} />
                   </button>
@@ -199,10 +187,7 @@ export function ErasModal({ isOpen, eras, onClose, onSave }: ErasModalProps) {
             <label
               className="relative w-9 h-9 rounded-full cursor-pointer border border-white/20 shadow-md shrink-0 overflow-hidden"
               style={{ background: newColor }}
-              {...bindTooltip(
-                <span>Choose color</span>,
-                { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-              )}
+              {...bindTooltip("Choose color")}
             >
               <input
                 type="color"

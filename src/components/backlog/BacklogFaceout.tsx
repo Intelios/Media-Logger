@@ -47,7 +47,13 @@ export const BacklogFaceout = memo(function BacklogFaceout({
 
   const tooltipProps = suppressTooltip || preview
     ? {}
-    : bindTooltip(<BacklogTooltipContent item={item} />, { width: 220, immediate: true });
+    : bindTooltip(<BacklogTooltipContent item={item} />, {
+        variant: "card",
+        width: 228,
+        tier: "inspect",
+        delay: 380,
+        group: "backlog-shelf",
+      });
 
   const handlePointerDown = (event: React.PointerEvent) => {
     // The pointer is captured for the whole drag, so the tooltip opened on

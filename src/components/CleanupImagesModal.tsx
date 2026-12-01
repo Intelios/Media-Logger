@@ -84,7 +84,7 @@ function OrphanTile({
             <div style={{ padding: '6px 8px' }}>
                 <div
                     className="truncate"
-                    {...bindTooltip(<span>{orphan.name}</span>)}
+                    {...bindTooltip(orphan.name, { className: 'max-w-[320px] whitespace-normal break-all' })}
                     style={{ fontSize: 11, color: 'var(--color-text-muted)' }}
                 >
                     {orphan.name}

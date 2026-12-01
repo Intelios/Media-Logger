@@ -171,7 +171,14 @@ function OrderRail({
                   <TooltipTitle>{`${index + 1}. ${item.name}`}</TooltipTitle>
                   {item.eraName && <TooltipDetail>{item.eraName}</TooltipDetail>}
                 </>,
-                { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
+                {
+                  variant: "card",
+                  width: "content",
+                  side: "right",
+                  tier: "inspect",
+                  group: "reorder-rail",
+                  className: "whitespace-nowrap",
+                }
               )}
               className={`relative w-full min-h-[10px] flex-1 overflow-hidden rounded-md transition-all duration-150 ${
                 isOver ? "ring-2 ring-primary scale-[1.04]" : "opacity-60 hover:opacity-100 hover:scale-[1.04]"

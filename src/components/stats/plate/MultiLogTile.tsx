@@ -130,7 +130,7 @@ export const MultiLogTile = memo(function MultiLogTile({
                         ) : null}
                       </div>
                     </>,
-                    { width: 300 }
+                    { variant: "card", width: 260, tier: "inspect", group: "stats-multilog" }
                   ),
                   () => onHoverKey(key),
                   () => onHoverKey(null)

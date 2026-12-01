@@ -20,7 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "../lib/utils_ui";
-import { useHoverTooltip, type HoverTooltipOptions } from "./HoverTooltip";
+import { useHoverTooltip } from "./HoverTooltip";
 import { IS_MACOS } from "../lib/platform";
 import { dbService } from "../lib/db";
 import { mediaQueryKeys } from "../lib/query-client";
@@ -37,21 +37,7 @@ export function getShortcutLabel(key: string): string {
   return isMacPlatform() ? `⌘${key}` : `Ctrl+${key}`;
 }
 
-const TIP_OPTIONS: HoverTooltipOptions = {
-  width: "content",
-  className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
-};
-
 const SELECTION_SPRING = { type: "spring", stiffness: 420, damping: 34 } as const;
-
-function TipLabel({ label, shortcut }: { label: string; shortcut?: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      {label}
-      {shortcut && <span className="text-[var(--color-text-muted)]">{shortcut}</span>}
-    </span>
-  );
-}
 
 interface SidebarProps {
   years: string[];
@@ -78,8 +64,6 @@ export function Sidebar({
   onNavigationIntent,
   onNavigationStart,
 }: SidebarProps) {
-  const { bindTooltip } = useHoverTooltip();
-
   const { data: inProgressCount = 0 } = useQuery({
     queryKey: mediaQueryKeys.backlogInProgressCount(),
     queryFn: () => dbService.getInProgressBacklogCount(),
@@ -121,15 +105,15 @@ export function Sidebar({
               icon={Bug}
               label={debugErrorCount > 0 ? `Debug · ${debugErrorCount} unread ${debugErrorCount === 1 ? "error" : "errors"}` : "Debug"}
               alert={debugErrorCount > 0}
+              showTooltip={debugErrorCount > 0}
             />
           )}
-          <BandLink to="/settings" icon={Settings} label="Settings" shortcut={getShortcutLabel(",")} />
+          <BandLink to="/settings" icon={Settings} label="Settings" />
           <button
             type="button"
             className="sb-band-btn"
             onClick={onToggleCompact}
             aria-label={toggleLabel}
-            {...bindTooltip(<TipLabel label={toggleLabel} />, TIP_OPTIONS)}
           >
             {isCompact ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
           </button>
@@ -188,12 +172,14 @@ function BandLink({
   label,
   shortcut,
   alert,
+  showTooltip = false,
 }: {
   to: string;
   icon: LucideIcon;
   label: string;
   shortcut?: string;
   alert?: boolean;
+  showTooltip?: boolean;
 }) {
   const { bindTooltip } = useHoverTooltip();
   return (
@@ -201,7 +187,7 @@ function BandLink({
       to={to}
       aria-label={label}
       className={({ isActive }) => cn("sb-band-btn", isActive && "is-active")}
-      {...bindTooltip(<TipLabel label={label} shortcut={shortcut} />, TIP_OPTIONS)}
+      {...bindTooltip(showTooltip ? label : null, { side: "right", group: "sidebar-compact", shortcut })}
     >
       <Icon size={16} />
       {alert && <span className="sb-band-alert" aria-hidden="true" />}
@@ -231,7 +217,11 @@ function SidebarLink({
   const reduceMotion = useReducedMotion();
   const progressLabel = inProgress > 0 ? `${inProgress} in progress` : undefined;
   const tooltip = compact
-    ? bindTooltip(<TipLabel label={progressLabel ? `${label} · ${progressLabel}` : label} shortcut={shortcut} />, TIP_OPTIONS)
+    ? bindTooltip(progressLabel ? `${label} · ${progressLabel}` : label, {
+        side: "right",
+        group: "sidebar-compact",
+        shortcut,
+      })
     : {};
 
   return (
@@ -326,7 +316,6 @@ function SidebarSection({
 // the hollow nodes never need a fill to hide the line behind them: the pane
 // is real glass, and any fill colour would show as a blot on it.
 function YearRail({ years, compact }: { years: string[]; compact: boolean }) {
-  const { bindTooltip } = useHoverTooltip();
   const { pathname } = useLocation();
   const selectedYear = /^\/year\/(\d{4})(?:\/|$)/.exec(pathname)?.[1] ?? null;
   const currentYear = getCurrentYearString();
@@ -357,9 +346,6 @@ function YearRail({ years, compact }: { years: string[]; compact: boolean }) {
                 isNow && "is-now",
                 onPath && "is-on-path"
               )}
-              {...(compact
-                ? bindTooltip(<TipLabel label={year} shortcut={isNow ? getShortcutLabel("2") : undefined} />, TIP_OPTIONS)
-                : {})}
             >
               <span className="sb-year-slot" aria-hidden="true">
                 <span className="sb-year-node" />
@@ -396,7 +382,9 @@ function SpotlightAddButton({
   onClick: () => void;
 }) {
   const { bindTooltip } = useHoverTooltip();
-  const tooltip = compact ? bindTooltip(<TipLabel label={label} shortcut={shortcut} />, TIP_OPTIONS) : null;
+  const tooltip = compact
+    ? bindTooltip(label, { side: "right", group: "sidebar-compact", shortcut })
+    : null;
 
   // The pointer's spot goes straight onto the button as two CSS variables, so
   // following it costs a style write per move and no React render.

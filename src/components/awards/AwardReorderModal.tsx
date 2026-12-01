@@ -143,10 +143,7 @@ function GroupSection({
             type="button"
             onClick={() => onMoveGroup(-1)}
             disabled={index === 0}
-            {...bindTooltip(
-              <span>Move section up</span>,
-              { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-            )}
+            {...bindTooltip("Move section up")}
             aria-label={`Move ${group.key} up`}
             className={moveBtn}
           >
@@ -156,10 +153,7 @@ function GroupSection({
             type="button"
             onClick={() => onMoveGroup(1)}
             disabled={index === groupCount - 1}
-            {...bindTooltip(
-              <span>Move section down</span>,
-              { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-            )}
+            {...bindTooltip("Move section down")}
             aria-label={`Move ${group.key} down`}
             className={moveBtn}
           >

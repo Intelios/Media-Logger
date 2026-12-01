@@ -64,12 +64,7 @@ export function ChapterTileGrid({
                 <TooltipTitle>{tile.spec.label}</TooltipTitle>
                 <TooltipDetail>{tile.condition}</TooltipDetail>
               </>
-            ) : (
-              <>
-                <TooltipTitle>{tile.spec.label}</TooltipTitle>
-                <TooltipDetail>Play from here</TooltipDetail>
-              </>
-            );
+            ) : null;
 
             return (
               <button

@@ -165,10 +165,7 @@ export function AwardRow({
             onDelete();
           }}
           aria-label={deleteLabel}
-          {...bindTooltip(<span>{deleteTooltip}</span>, {
-            width: "content",
-            className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
-          })}
+          {...bindTooltip(deleteTooltip)}
           className={cn(
             "absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/35 opacity-0 transition-[color,background-color,opacity] duration-150 hover:bg-red-500/10 hover:text-red-400 focus-visible:opacity-100 group-hover:opacity-100",
             AWARD_FOCUS_RING

@@ -37,11 +37,6 @@ interface AwardDetailViewProps {
   onToggleCreditsPerson: (templateId: number, enabled: boolean) => void;
 }
 
-const TOOLTIP_OPTIONS = {
-  width: "content",
-  className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
-} as const;
-
 /**
  * One award across every year it has appeared in. The selected year's winner
  * fills the inspector; “Also won” needs that year's other categories, fetched
@@ -180,7 +175,7 @@ export function AwardDetailView({
               type="button"
               onClick={onDeleteTemplate}
               aria-label="Delete award"
-              {...bindTooltip(<span>Delete award</span>, TOOLTIP_OPTIONS)}
+              {...bindTooltip("Delete award")}
               className={cn(
                 AWARD_ICON_BUTTON,
                 "hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400"

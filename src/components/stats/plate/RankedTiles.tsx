@@ -64,7 +64,7 @@ function RankedRow({
 
   if (!onClick) {
     return (
-      <div className={`${className} cursor-default`} {...bindTooltip(tooltip, { immediate: true })}>
+      <div className={`${className} cursor-default`} {...bindTooltip(tooltip, { variant: "card", tier: "inspect", group: "stats-ranked" })}>
         {content}
       </div>
     );
@@ -75,7 +75,7 @@ function RankedRow({
       type="button"
       onClick={onClick}
       className={`${className} transition-colors hover:bg-white/[0.04]`}
-      {...bindTooltip(tooltip, { immediate: true })}
+      {...bindTooltip(tooltip, { variant: "card", tier: "inspect", group: "stats-ranked" })}
     >
       {content}
     </button>

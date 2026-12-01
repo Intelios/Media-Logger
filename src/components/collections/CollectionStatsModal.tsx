@@ -252,7 +252,8 @@ export function CollectionStatsModal({ isOpen, onClose, collection, items, eras 
                             {item.entry_type ? ` · ${item.entry_type}` : ""}
                             {item.era_name ? ` · ${item.era_name}` : ""}
                           </TooltipDetail>
-                        </>
+                        </>,
+                        { variant: "card", tier: "inspect", group: "collection-stats-covers" }
                       )}
                     >
                       <CoverImage

@@ -116,10 +116,7 @@ export function GenreBreakdownModal({ isOpen, onClose, genres, totalEntries, onG
                                         <div className="flex items-center gap-4 shrink-0">
                                             {/* Avg Score */}
                                             {genre.avgScore !== undefined && (
-                                                <div className="flex items-center gap-1 text-sm" {...bindTooltip(
-                                                    <span>Average Score</span>,
-                                                    { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-                                                )}>
+                                                <div className="flex items-center gap-1 text-sm" {...bindTooltip("Average Score")}>
                                                     <Star size={13} className="text-amber-400" />
                                                     <span className="text-amber-300 font-medium">{genre.avgScore.toFixed(1)}</span>
                                                 </div>
@@ -127,10 +124,7 @@ export function GenreBreakdownModal({ isOpen, onClose, genres, totalEntries, onG
 
                                             {/* Perfect 10s */}
                                             {(genre.perfectCount ?? 0) > 0 && (
-                                                <div className="flex items-center gap-1 text-sm" {...bindTooltip(
-                                                    <span>Perfect 10s</span>,
-                                                    { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-                                                )}>
+                                                <div className="flex items-center gap-1 text-sm" {...bindTooltip("Perfect 10s")}>
                                                     <Gem size={13} className="text-pink-400" />
                                                     <span className="text-pink-300 font-medium">{genre.perfectCount}</span>
                                                 </div>

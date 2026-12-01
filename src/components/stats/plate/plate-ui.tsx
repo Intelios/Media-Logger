@@ -114,13 +114,7 @@ export function PlatePill({ children, active = false, accent, disabled = false, 
   if (!tooltip) return button;
 
   return (
-    <span
-      {...bindTooltip(
-        <span className="text-xs font-medium text-text">{tooltip}</span>,
-        { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-      )}
-      className="inline-flex shrink-0"
-    >
+    <span {...bindTooltip(tooltip)} className="inline-flex shrink-0">
       {button}
     </span>
   );
@@ -182,10 +176,7 @@ export function PanelFrame({
             type="button"
             onClick={onExpand}
             aria-label={resolvedExpandLabel}
-            {...bindTooltip(
-              <span className="text-xs font-medium text-text">{resolvedExpandLabel}</span>,
-              { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-            )}
+            {...bindTooltip(resolvedExpandLabel)}
             className="shrink-0 rounded-md p-1 text-gray-500 transition-colors hover:bg-white/10 hover:text-white"
           >
             <Maximize2 size={13} />
@@ -336,10 +327,7 @@ export function ExpandButton({ label, onClick }: { label: string; onClick: () =>
       type="button"
       onClick={onClick}
       aria-label={label}
-      {...bindTooltip(<span className="text-xs font-medium text-text">{label}</span>, {
-        width: "content",
-        className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
-      })}
+      {...bindTooltip(label)}
       className="-mr-1 shrink-0 rounded-md p-1 text-gray-600 transition-colors hover:bg-white/10 hover:text-white"
     >
       <Maximize2 size={12} />

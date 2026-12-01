@@ -4,7 +4,6 @@ import { Database, X, RefreshCw } from "lucide-react";
 import { cn } from "../lib/utils_ui";
 import { EntryForm } from "./EntryForm";
 import { WelcomeScreen } from "./WelcomeScreen";
-import { useHoverTooltip } from "./HoverTooltip";
 import { Sidebar } from "./Sidebar";
 import { dbService, type MediaEntry, DB_FILENAME, DB_MIGRATED_FLAG_KEY } from "../lib/db";
 import { invoke } from "@tauri-apps/api/core";
@@ -42,7 +41,6 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
   const debugErrorCount = debugSnapshot.unreadErrorCount;
   const navigate = useNavigate();
   const location = useLocation();
-  const { bindTooltip } = useHoverTooltip();
   const mainScrollRef = useRef<HTMLElement>(null);
   const routeStartedAtRef = useRef<number | null>(null);
   const currentYear = getCurrentYearString();
@@ -408,10 +406,6 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
             <button
               onClick={handleDismissDbMigratedBanner}
               className="shrink-0 rounded-md p-1 text-[var(--color-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--color-text)]"
-              {...bindTooltip(
-                <span>Dismiss</span>,
-                { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" }
-              )}
               aria-label="Dismiss"
             >
               <X size={16} />

@@ -24,7 +24,6 @@ interface ProfileIndexViewProps {
 }
 
 const GRID_COLUMNS = { base: 1, sm: 2, lg: 3, '2xl': 4 } as const;
-const TOOLTIP = { width: 'content', className: 'rounded-lg px-3 py-1.5 whitespace-nowrap' } as const;
 
 function compareProfiles(sort: ProfileIndexSort): (left: ProfileSummary, right: ProfileSummary) => number {
   switch (sort) {
@@ -121,7 +120,7 @@ export function ProfileIndexView({
             onClick={() => setShowHidden((current) => !current)}
             aria-pressed={showHidden}
             aria-label={showHidden ? 'Back to profiles' : 'Show hidden profiles'}
-            {...bindTooltip(<span>{showHidden ? 'Back to profiles' : 'Hidden profiles'}</span>, TOOLTIP)}
+            {...bindTooltip(showHidden ? 'Back to profiles' : 'Hidden profiles')}
             className={cn('profile-round-btn', showHidden && 'is-active')}
           >
             {showHidden ? <Eye size={16} /> : <EyeOff size={16} />}
@@ -140,7 +139,6 @@ export function ProfileIndexView({
               onClick={() => toggleType(type.key)}
               onDoubleClick={() => setSelectedTypes([type.key])}
               aria-pressed={isActive}
-              {...bindTooltip(<span>Double-click to show only {type.label}</span>, TOOLTIP)}
               className={cn('profile-chip', isActive && 'is-active')}
               style={isActive ? {
                 backgroundColor: `color-mix(in srgb, ${type.hex} 14%, transparent)`,

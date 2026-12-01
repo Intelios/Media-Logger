@@ -83,11 +83,7 @@ export function OnThisDayCard({ entry, awards = [], to, index }: OnThisDayCardPr
                   ))}
                 </ul>
               </div>,
-              {
-                width: 192,
-                className: "rounded-xl p-3",
-                style: { borderColor: "color-mix(in srgb, #f59e0b 30%, var(--color-border))" },
-              },
+              { variant: "card", width: 204, tone: "amber" },
             )}
             className="inline-flex items-center gap-[5px] rounded-full bg-amber-400 px-[9px] py-1 text-[10px] font-bold text-amber-950 shadow-[0_4px_14px_rgba(245,158,11,0.4)]"
           >

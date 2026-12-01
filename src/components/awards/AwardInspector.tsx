@@ -65,11 +65,6 @@ interface AwardInspectorProps {
 
 const EMPTY_SUGGESTIONS: string[] = [];
 
-const TOOLTIP_OPTIONS = {
-  width: "content",
-  className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
-} as const;
-
 interface Chip {
   key: string;
   icon?: ReactNode;
@@ -99,7 +94,6 @@ function CreditedPersonLine({
   suggestions: string[];
   onSave?: (name: string | null) => Promise<void>;
 }) {
-  const { bindTooltip } = useHoverTooltip();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -197,7 +191,6 @@ function CreditedPersonLine({
           type="button"
           onClick={startEditing}
           aria-label={`Credited person: ${name}. Edit`}
-          {...bindTooltip(<span>Edit name</span>, TOOLTIP_OPTIONS)}
           className={cn(
             "group inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 transition-colors hover:bg-white/[0.06]",
             AWARD_FOCUS_RING
@@ -354,7 +347,7 @@ export function AwardInspector({
                 </TooltipDetail>
               </>
             ),
-            { width: 250, className: "rounded-xl px-3 py-2" }
+            { variant: "card", width: 250 }
           )}
           className={cn(
             "inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] border transition-colors disabled:cursor-not-allowed disabled:opacity-40",
@@ -372,10 +365,7 @@ export function AwardInspector({
           type="button"
           onClick={() => onRemove(award)}
           aria-label="Remove award"
-          {...bindTooltip(
-            <span>{`Remove this award from ${award.year}`}</span>,
-            TOOLTIP_OPTIONS
-          )}
+          {...bindTooltip(`Remove this award from ${award.year}`)}
           className={cn(
             "inline-flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border border-white/10 text-white/45 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400",
             AWARD_FOCUS_RING
@@ -513,13 +503,12 @@ export function AwardInspector({
                           : "no winner"
                       }`}
                       {...bindTooltip(
-                        <span>
-                          {entry.year}
-                          {entry.winner
+                        `${entry.year}${
+                          entry.winner
                             ? ` · ${withCreditedPerson(entry.winner.name, entry.credited_person)}`
-                            : " · No winner"}
-                        </span>,
-                        TOOLTIP_OPTIONS
+                            : " · No winner"
+                        }`,
+                        { tier: "inspect", group: "award-history" }
                       )}
                       className={cn(
                         "group flex flex-col items-center gap-1 rounded-[5px]",

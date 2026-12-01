@@ -244,7 +244,8 @@ export function CataloguePanel({ items, comparisonItems, total, variant, onExpan
                     {total > 0 ? ` · ${((item.count / total) * 100).toFixed(1)}% of selection` : ""}
                     {item.avgScore !== undefined ? ` · avg ${item.avgScore.toFixed(1)}` : ""}
                   </TooltipDetail>
-                </>
+                </>,
+                { variant: "card", tier: "inspect", group: "stats-catalogue" }
               )}
             />
           </div>

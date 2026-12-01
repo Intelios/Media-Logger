@@ -407,7 +407,12 @@ export const ScoreTile = memo(function ScoreTile({
                   aria-pressed={bucket.key === selectedKey}
                   onClick={() => onPickKey(bucket.key)}
                   {...withHover(
-                    bindTooltip(renderTooltip(bucket, index), { immediate: true, width: 220 }),
+                    bindTooltip(renderTooltip(bucket, index), {
+                      variant: "card",
+                      width: 220,
+                      tier: "inspect",
+                      group: "stats-score-timeline",
+                    }),
                     () => onHoverKey(bucket.key),
                     () => undefined
                   )}

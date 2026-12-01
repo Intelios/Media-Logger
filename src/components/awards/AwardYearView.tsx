@@ -56,11 +56,6 @@ interface AwardYearViewProps {
   onToggleCreditsPerson: (templateId: number, enabled: boolean) => void;
 }
 
-const TOOLTIP_OPTIONS = {
-  width: "content",
-  className: "rounded-lg px-3 py-1.5 whitespace-nowrap",
-} as const;
-
 function defaultSelection(items: AwardCategoryWithWinner[]): number | null {
   return items.find((item) => item.winner)?.id ?? items[0]?.id ?? null;
 }
@@ -288,7 +283,7 @@ export function AwardYearView({
               onClick={onReorder}
               disabled={categories.length < 2}
               aria-label="Reorder awards"
-              {...bindTooltip(<span>Reorder awards</span>, TOOLTIP_OPTIONS)}
+              {...bindTooltip("Reorder awards")}
               className={AWARD_ICON_BUTTON}
             >
               <ArrowUpDown size={17} />

@@ -97,7 +97,7 @@ export function PlateToolbar({
               accent="green"
               disabled={!canCompare}
               onClick={onToggleCompare}
-              tooltip={canCompare ? "Show another year beside this one" : "Pick a specific year to compare against"}
+              tooltip={canCompare ? undefined : "Pick a specific year to compare against"}
             >
               <GitCompareArrows size={13} />
               <span>Compare</span>

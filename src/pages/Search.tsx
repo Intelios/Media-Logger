@@ -729,10 +729,7 @@ export default function SearchPage() {
                           transition={{ duration: 0.15 }}
                           onClick={openRandomPick}
                           aria-label="Random Pick"
-                          {...bindTooltip(
-                            <span className="text-xs font-medium text-text">Random Pick</span>,
-                            { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" },
-                          )}
+                          {...bindTooltip("Random Pick")}
                           className="group absolute right-0 top-1/2 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-gray-400 backdrop-blur-sm transition-colors hover:border-white/30 hover:bg-white/10 hover:text-white"
                         >
                           <Dices size={24} className="transition-transform duration-300 group-hover:rotate-[20deg]" />
@@ -893,10 +890,7 @@ export default function SearchPage() {
                       <button
                         onClick={openRandomPick}
                         aria-label="Random Pick"
-                        {...bindTooltip(
-                          <span className="text-xs font-medium text-text">Random Pick</span>,
-                          { width: "content", className: "rounded-lg px-3 py-1.5 whitespace-nowrap" },
-                        )}
+                        {...bindTooltip("Random Pick")}
                         className="group ml-auto flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border border-white/10 text-gray-400 transition-colors hover:border-white/30 hover:bg-white/10 hover:text-white"
                       >
                         <Dices size={20} className="transition-transform duration-300 group-hover:rotate-[20deg]" />

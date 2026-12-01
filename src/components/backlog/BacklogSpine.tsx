@@ -74,7 +74,12 @@ export const BacklogSpine = memo(function BacklogSpine({
 
   const tooltipProps = suppressTooltip || preview
     ? {}
-    : bindTooltip(<BacklogTooltipContent item={item} />, { width: 220, immediate: true });
+    : bindTooltip(<BacklogTooltipContent item={item} />, {
+        variant: "card",
+        width: 228,
+        tier: "inspect",
+        group: "backlog-shelf",
+      });
 
   // dnd-kit owns pointer events on the wrapper, so the click that reaches us
   // after a drag has to be filtered out by distance rather than by a flag.
