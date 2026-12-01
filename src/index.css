@@ -67,7 +67,6 @@ html.animations-paused :is(
   .cover-skeleton,
   .animate-float,
   .animate-float-delayed,
-  .animate-float-decoration,
   .animate-spin,
   .animate-pulse,
   .animate-ping,
@@ -2347,81 +2346,13 @@ html[data-debug-outlines="true"] textarea {
   }
 }
 
-/* ===== COLLECTIONS PREMIUM STYLES ===== */
+/* ── Collections: the Reel ───────────────────────────────────────────────────
+   The index lists each collection as a row with a deck of its covers; a
+   collection opens as one horizontal filmstrip (CollectionReel) under a
+   tilted wall of its own covers (ReelWall). Entrances use `backwards` fill
+   only, so once they finish, hover and inline transforms apply untouched. */
 
-/* Collection card gradient backgrounds */
-.collection-card-gradient {
-  background: linear-gradient(135deg,
-      color-mix(in srgb, var(--color-primary) 8%, transparent) 0%,
-      color-mix(in srgb, var(--color-secondary) 6%, transparent) 50%,
-      color-mix(in srgb, var(--color-primary) 4%, transparent) 100%);
-}
-
-.collection-card-gradient:hover {
-  background: linear-gradient(135deg,
-      color-mix(in srgb, var(--color-primary) 12%, transparent) 0%,
-      color-mix(in srgb, var(--color-secondary) 10%, transparent) 50%,
-      color-mix(in srgb, var(--color-primary) 8%, transparent) 100%);
-  border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
-  box-shadow: 0 25px 50px -12px color-mix(in srgb, var(--color-primary) 10%, transparent);
-}
-
-/* Thumbnail container styling */
-.collection-thumbnails {
-  position: relative;
-  overflow: hidden;
-}
-
-.collection-thumbnails::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg,
-      transparent 40%,
-      rgba(0, 0, 0, 0.3) 100%);
-  pointer-events: none;
-}
-
-/* Collection stat badge */
-.collection-stat-badge {
-  background: linear-gradient(135deg,
-      rgba(255, 255, 255, 0.1) 0%,
-      rgba(255, 255, 255, 0.05) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-/* Collection watermark number */
-.collection-watermark {
-  position: absolute;
-  font-size: 8rem;
-  font-weight: 900;
-  color: rgba(255, 255, 255, 0.02);
-  line-height: 1;
-  pointer-events: none;
-  user-select: none;
-  transition: all 0.5s ease;
-}
-
-/* Floating decoration animation */
-@keyframes float-decoration {
-
-  0%,
-  100% {
-    transform: translateY(0) rotate(0deg);
-    opacity: 0.3;
-  }
-
-  50% {
-    transform: translateY(-10px) rotate(5deg);
-    opacity: 0.5;
-  }
-}
-
-.animate-float-decoration {
-  animation: float-decoration 6s ease-in-out infinite;
-}
-
-/* Collection modal enhancements */
+/* Collection modal (CollectionModal, create and edit). */
 .collection-modal-glass {
   background: linear-gradient(135deg,
       rgba(30, 30, 30, 0.95) 0%,
@@ -2430,74 +2361,688 @@ html[data-debug-outlines="true"] textarea {
   -webkit-backdrop-filter: blur(20px);
 }
 
-/* Collection card entrance animation */
-@keyframes collection-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.97);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.collection-card-enter {
-  opacity: 0;
-  animation: collection-card-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Collection header slide-in */
-@keyframes collection-header-in {
-  from {
-    opacity: 0;
-    transform: translateY(-12px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.collection-header-enter {
-  animation: collection-header-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Collection items entrance */
-@keyframes collection-item-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.98);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.collection-item-enter {
-  opacity: 0;
-  animation: collection-item-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Era bands settle in just behind the staggered card entrance, so the seams
-   between adjacent segments are only ever seen once the cards have landed. */
-@keyframes era-band-in {
+@keyframes reel-fade-in {
   from {
     opacity: 0;
   }
+}
+
+@keyframes reel-in {
+  from {
+    opacity: 0;
+    transform: translateX(36px) scale(0.97);
+  }
 
   to {
-    opacity: 1;
+    opacity: var(--reel-fade, 1);
+    transform: none;
   }
 }
 
-.era-band {
-  opacity: 0;
-  animation: era-band-in 0.3s ease-out 0.25s forwards;
+@keyframes reel-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes reel-deck-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes reel-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.reel-index-head {
+  animation: award-header-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* Shared controls. No backdrop blur: the header sits over a cover wall that
+   would make every frame of a blur expensive. */
+.reel-round {
+  display: flex;
+  height: 38px;
+  width: 38px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 19px;
+  color: #e5e5ea;
+  background: rgba(28, 28, 32, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: background 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+}
+
+.reel-round:hover,
+.reel-round.is-open {
+  color: #ffffff;
+  background: rgba(52, 52, 58, 0.85);
+}
+
+.reel-round:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: rgba(28, 28, 32, 0.62);
+}
+
+.reel-primary {
+  display: inline-flex;
+  height: 38px;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 0 17px 0 14px;
+  border-radius: 19px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--color-primary);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--color-primary) 80%, transparent);
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+.reel-primary:hover {
+  filter: brightness(1.12);
+}
+
+.reel-primary:active {
+  transform: scale(0.98);
+}
+
+.reel-sort {
+  display: inline-flex;
+  height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 13px 0 14px;
+  border-radius: 19px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #e5e5ea;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.reel-sort:hover,
+.reel-sort.is-open {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.reel-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(30, 30, 34, 0.97);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 20px 50px rgba(0, 0, 0, 0.5);
+  transform-origin: top right;
+  animation: reel-menu-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.reel-menu-item {
+  display: flex;
+  height: 34px;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: #e5e5ea;
+  transition: background 0.15s ease;
+}
+
+.reel-menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.reel-menu-item:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.reel-menu-item.is-danger {
+  color: #ff6961;
+}
+
+.reel-menu-item.is-danger:hover {
+  background: rgba(255, 69, 58, 0.12);
+}
+
+/* ── Index rows ── */
+
+.reel-deck-row {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 32px;
+  margin: 0 -16px;
+  padding: 18px 16px;
+  border-radius: 18px;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.3s ease;
+  animation: reel-row-in 0.6s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
+}
+
+.reel-deck-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.reel-deck-row:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-primary) 70%, transparent);
+}
+
+/* The overlap between covers flexes with the row: at most 60px apart, closer
+   when a long collection has to fit. Declared on every element that sets
+   --deck-n1, because a var() inside a custom property resolves where the
+   property is declared. */
+.reel-deck,
+.reel-deck-ribbon,
+.reel-deck-labels {
+  --deck-step: min(60px, (100% - 80px) / var(--deck-n1));
+  position: relative;
+}
+
+.reel-deck {
+  height: 120px;
+}
+
+.reel-deck-cover {
+  position: absolute;
+  top: 0;
+  width: 80px;
+  height: 120px;
+  overflow: hidden;
+  border-radius: 7px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    8px 0 18px -6px rgba(0, 0, 0, 0.7);
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: reel-deck-in 0.55s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
+}
+
+.reel-deck-cover:hover {
+  transform: translateY(-8px);
+}
+
+.reel-deck-ribbon {
+  height: 3px;
+  margin-top: 12px;
+}
+
+.reel-deck-seg {
+  position: absolute;
+  top: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.reel-deck-labels {
+  height: 16px;
+  margin-top: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.reel-deck-empty {
+  width: 80px;
+  border-radius: 7px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.12);
+}
+
+.reel-deck-open {
+  color: rgba(235, 235, 245, 0.3);
+  transition: color 0.25s ease, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.reel-deck-row:hover .reel-deck-open {
+  color: #ffffff;
+  transform: translateX(3px);
+}
+
+/* ── A collection ── */
+
+.reel-page {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+}
+
+/* Bleeds to the page edges over main's p-6. */
+.reel-head {
+  position: relative;
+  height: 270px;
+  flex: none;
+  margin: -24px -24px 0;
+  padding: 20px 28px 26px;
+}
+
+.reel-head-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  justify-content: space-between;
+  animation: award-header-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.reel-back {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 3px;
+  align-self: flex-start;
+  padding: 0 12px 0 7px;
+  border-radius: 15px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.reel-back:hover {
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.reel-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+
+.reel-title {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55);
+}
+
+.reel-desc {
+  display: -webkit-box;
+  margin-top: 8px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  line-height: 21px;
+  color: rgba(235, 235, 245, 0.72);
+}
+
+/* The cover wall: faded out with a mask, never painted over with a solid
+   colour, so the window's glass still reads through behind it. */
+.reel-hero {
+  position: absolute;
+  inset: 0 0 -60px;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  animation: reel-fade-in 0.9s ease-out backwards;
+}
+
+.reel-hero-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0.45;
+}
+
+.reel-wall {
+  position: absolute;
+  top: 66%;
+  left: 50%;
+  display: grid;
+  width: max(1150px, 105%);
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 14px;
+  opacity: 0.55;
+  transform: translate(-50%, -50%) perspective(1400px) rotateX(26deg) rotateZ(-12deg);
+}
+
+.reel-wall-cell {
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.reel-wall-cell.is-empty {
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+/* Darkens the left and the foot for the title; translucent, so the wall
+   and the glass still show through. */
+.reel-hero-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(8, 8, 10, 0.72) 0%, rgba(8, 8, 10, 0.3) 55%, rgba(8, 8, 10, 0.1) 100%),
+    linear-gradient(to bottom, rgba(8, 8, 10, 0.2), rgba(8, 8, 10, 0.5));
+}
+
+/* The strip bleeds to the page edges; its own padding (REEL_PAD_START /
+   REEL_PAD_END) keeps the first and last covers off them. */
+.reel-scroller {
+  margin: 0 -24px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  outline: none;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 48px), transparent);
+}
+
+.reel-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.reel-row {
+  display: flex;
+  align-items: flex-start;
+  padding-top: 30px;
+  padding-bottom: 12px;
+}
+
+/* content-visibility skips covers far off screen, standing in for
+   virtualisation. It also clips painting to the box, so the box is padded
+   out (and the padding cancelled by margins) to leave room for the card's
+   hover lift and glow. */
+.reel-item {
+  box-sizing: content-box;
+  flex: none;
+  margin: -26px -24px -30px;
+  padding: 26px 24px 30px;
+  content-visibility: auto;
+  animation: reel-in 0.7s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
+}
+
+.reel-num {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(235, 235, 245, 0.45);
+}
+
+.reel-num::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), transparent);
+}
+
+/* Lines up with the covers, under the row of numbers. */
+.reel-add {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 26px;
+  border-radius: 12px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgba(235, 235, 245, 0.62);
+  background: rgba(255, 255, 255, 0.02);
+  opacity: var(--reel-fade, 1);
+  transition: border-color 0.25s ease, background 0.25s ease, color 0.25s ease;
+  animation: reel-in 0.7s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
+}
+
+button.reel-add:hover {
+  color: #ffffff;
+  border-color: color-mix(in srgb, var(--color-primary) 65%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+.reel-add.is-frame {
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.reel-add-plus {
+  display: flex;
+  height: 46px;
+  width: 46px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 23px;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.reel-add:hover .reel-add-plus {
+  transform: scale(1.08);
+}
+
+/* The rail: one segment per era (or month), its label sticky inside it so it
+   rides the reel's left edge while that stretch is on screen. */
+.reel-rail {
+  position: relative;
+  height: 42px;
+  margin-top: 6px;
+  animation: reel-fade-in 0.6s ease-out 0.35s backwards;
+}
+
+.reel-seg {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+
+.reel-seg-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.reel-rail.has-eras .reel-seg-bar {
+  height: 3px;
+  border-radius: 2px;
+}
+
+.reel-seg-label {
+  position: sticky;
+  left: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 11px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: rgba(235, 235, 245, 0.6);
+}
+
+.reel-seg-count {
+  height: 17px;
+  padding: 0 6px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(235, 235, 245, 0.5);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* Era boundary handles. `left` eases so a dragged boundary steps from gap to
+   gap rather than jumping. */
+.reel-knob {
+  position: absolute;
+  top: -5.5px;
+  z-index: 1;
+  height: 14px;
+  width: 14px;
+  margin-left: -7px;
+  border-radius: 7px;
+  background: #f2f2f7;
+  box-shadow:
+    0 0 0 3px rgba(12, 12, 14, 0.9),
+    0 2px 8px rgba(0, 0, 0, 0.5);
+  cursor: ew-resize;
+  touch-action: none;
+  opacity: 0.75;
+  transition: left 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.2s ease, opacity 0.2s ease;
+}
+
+.reel-knob:hover,
+.reel-knob:focus-visible,
+.reel-knob.is-dragging {
+  opacity: 1;
+  transform: scale(1.25);
+}
+
+.reel-knob:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 3px rgba(12, 12, 14, 0.9),
+    0 0 0 5px var(--color-primary);
+}
+
+/* The minimap: every cover, with a window over the stretch on screen. */
+.reel-minimap-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 6px 2px;
+  animation: reel-fade-in 0.6s ease-out 0.45s backwards;
+}
+
+.reel-minimap {
+  position: relative;
+  height: 58px;
+  min-width: 0;
+  flex: 1;
+}
+
+.reel-mini {
+  position: absolute;
+  top: 0;
+  height: 51px;
+  width: 34px;
+  overflow: hidden;
+  border-radius: 4px;
+  opacity: 0.85;
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.reel-mini:hover {
+  z-index: 1;
+  opacity: 1;
+  transform: translateY(-3px);
+}
+
+.reel-mini-bar {
+  position: absolute;
+  top: 55px;
+  height: 2px;
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.reel-minimap-shade {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  z-index: 2;
+  background: rgba(10, 10, 12, 0.55);
+  pointer-events: none;
+}
+
+.reel-minimap-shade.is-left {
+  left: -6px;
+}
+
+.reel-minimap-shade.is-right {
+  right: -6px;
+}
+
+.reel-minimap-window {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  left: 0;
+  z-index: 3;
+  border-radius: 7px;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.75),
+    0 0 0 1px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reel-index-head,
+  .reel-head-inner,
+  .reel-hero,
+  .reel-menu,
+  .reel-deck-row,
+  .reel-deck-cover,
+  .reel-item,
+  .reel-add,
+  .reel-rail,
+  .reel-minimap-row {
+    animation: none;
+  }
+
+  .reel-deck-cover,
+  .reel-deck-open,
+  .reel-add-plus,
+  .reel-knob,
+  .reel-mini {
+    transition: none;
+  }
+
+  .reel-deck-cover:hover,
+  .reel-deck-row:hover .reel-deck-open,
+  .reel-add:hover .reel-add-plus,
+  .reel-mini:hover {
+    transform: none;
+  }
 }
 
 /* Award card entrance animation */

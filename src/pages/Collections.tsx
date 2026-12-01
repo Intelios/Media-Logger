@@ -1,138 +1,39 @@
-import { Fragment, useEffect, useState, useMemo, useCallback } from "react";
+import { Fragment, useEffect, useState, useMemo, useCallback, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
-import { Layers, Plus, ChevronLeft, Trash2, Sparkles, FolderOpen, Image, Pencil, CornerDownRight, GripVertical, BarChart3 } from "lucide-react";
+import { BarChart3, ChevronLeft, Layers, Pencil, Plus } from "lucide-react";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { arrayMove, SortableContext, sortableKeyboardCoordinates, rectSortingStrategy } from "@dnd-kit/sortable";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { collectionsLogic, type Collection, type Era, type CollectionItemView } from "../lib/collections-logic";
 import { dbService, type MediaEntry } from "../lib/db";
 import { awardsLogic } from "../lib/awards-logic";
-import { MediaCard, type MediaAward } from "../components/MediaCard";
+import type { MediaAward } from "../components/MediaCard";
 import { useHoverTooltip } from "../components/HoverTooltip";
 import { CollectionModal } from "../components/CollectionModal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CollectionItemPicker } from "../components/collections/CollectionItemPicker";
-import { ArrowUpDown } from "lucide-react"; // Import ArrowUpDown icon
-import { ReorderModal } from "../components/ReorderModal"; // Import Modal
-import { EntryForm } from "../components/EntryForm"; // Import EntryForm for editing
+import { ReorderModal } from "../components/ReorderModal";
+import { EntryForm } from "../components/EntryForm";
 import { ExpansionsModal } from "../components/ExpansionsModal";
 import { reportMutationError } from "../components/MutationErrorToast";
 import { ErasModal } from "../components/ErasModal";
-import { EraAssignMenu } from "../components/EraAssignMenu";
-import { hexToRgb } from "../lib/themes";
-import { CoverImage } from "../components/CoverImage";
-import {
-  VirtualizedCardGrid,
-  DEFAULT_GRID_VIRTUALIZATION_THRESHOLD,
-  useResponsiveColumnCount,
-  type ResponsiveGridColumns,
-} from "../components/VirtualizedCardGrid";
-import { CardLightContext, castsCardLight, incomingLight } from "../lib/card-light";
-import { buildEraBands, type EraBandSegment } from "../lib/collections/era-bands";
 import { sortCollections, type CollectionSortMode } from "../lib/collections/sorting";
+import { reelCoverWidth } from "../lib/collections/reel";
 import { CollectionSortMenu } from "../components/collections/CollectionSortMenu";
 import { SortableCollectionCard } from "../components/collections/SortableCollectionCard";
 import { CollectionStatsModal } from "../components/collections/CollectionStatsModal";
+import { CollectionDeckRow } from "../components/collections/CollectionDeckRow";
+import { CollectionMoreMenu } from "../components/collections/CollectionMoreMenu";
+import { CollectionReel, type EraChange } from "../components/collections/CollectionReel";
+import { ReelWall } from "../components/collections/ReelWall";
 import { getCollectionsSortMode, setCollectionsSortMode } from "../lib/settings";
 
-// Shared by both grid paths — the Tailwind classes below and the virtualized
-// grid must resolve to the same column count, or the era bands wrap elsewhere
-// than the cards do.
-const COLLECTION_GRID_COLUMNS: ResponsiveGridColumns = { base: 1, sm: 2, md: 3, lg: 4, xl: 5 };
-const COLLECTION_GRID_COLUMN_CLASSES =
-  "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
-
-// The tinted band behind one era member. Sits before the card in DOM order so it
-// paints underneath it; the negative insets let neighbouring segments meet in the
-// gutter and read as a single continuous band.
-function EraBandLayer({ band }: { band: EraBandSegment }) {
-  const rgb = hexToRgb(band.color);
-  return (
-    <div
-      aria-hidden
-      className="era-band absolute pointer-events-none"
-      style={{
-        top: -band.insetTop,
-        right: -band.insetRight,
-        bottom: -band.insetBottom,
-        left: -band.insetLeft,
-        zIndex: 0,
-        background: `rgba(${rgb}, 0.035)`,
-        borderStyle: "solid",
-        borderColor: `rgba(${rgb}, 0.20)`,
-        borderTopWidth: band.borderTop ? 1 : 0,
-        borderRightWidth: band.borderRight ? 1 : 0,
-        borderBottomWidth: band.borderBottom ? 1 : 0,
-        borderLeftWidth: band.borderLeft ? 1 : 0,
-        borderRadius: band.radii.map(r => `${r}px`).join(" "),
-      }}
-    />
-  );
-}
-
-// Era name pill, straddling the top edge of its band. The era's first member gets
-// the full pill; each row the era resumes on gets a dimmed continuation chip so a
-// wrapped era stays identifiable without tracing the band back.
-function EraBandLabel({ band }: { band: EraBandSegment }) {
-  const continuation = band.label === "continuation";
-  const rgb = hexToRgb(band.color);
-  return (
-    <div
-      // Dimming is expressed in the colours rather than `opacity`: the entrance
-      // animation's own opacity keyframes would win over an inline value.
-      className="era-band absolute pointer-events-none z-20 flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap"
-      style={{
-        left: 8,
-        top: -(band.insetTop + 10),
-        color: continuation ? `rgba(${rgb}, 0.62)` : band.color,
-        background: `rgba(12, 12, 12, ${continuation ? 0.55 : 0.7})`,
-        border: `1px solid rgba(${rgb}, ${continuation ? 0.16 : 0.28})`,
-        boxShadow: "0 2px 8px rgba(0,0,0,0.20)",
-      }}
-    >
-      {continuation
-        ? <CornerDownRight size={9} strokeWidth={2.5} />
-        : <span className="w-1 h-1 rounded-full" style={{ background: band.color }} />}
-      {band.name}
-    </div>
-  );
-}
-
-// Helper for thumbnail grid - Enhanced version
-function CollectionThumbnails({ images }: { images: string[] }) {
-  if (images.length === 0) {
-    return (
-      <div className="h-full w-full flex items-center justify-center bg-gradient-to-br from-white/5 to-white/[0.02] text-gray-600">
-        <div className="flex flex-col items-center gap-2">
-          <Image size={32} className="opacity-50" />
-          <span className="text-xs opacity-50">No items</span>
-        </div>
-      </div>
-    );
-  }
-
-  // Create a 2x2 grid with enhanced styling
-  return (
-    <div className="grid grid-cols-2 gap-1 h-full w-full p-1">
-      {/* Fill up to 4 slots, use placeholders if needed */}
-      {[0, 1, 2, 3].map(i => (
-        <div key={i} className="bg-white/5 overflow-hidden relative rounded-md group/thumb">
-          {images[i] ? (
-            <CoverImage
-              path={images[i]}
-              alt=""
-              variant="small"
-              sizes="10vw"
-              containerClassName="h-full w-full"
-              imageClassName="h-full w-full object-cover transition-transform duration-500 group-hover/thumb:scale-110"
-            />
-          ) : (
-            <div className="w-full h-full bg-gradient-to-br from-white/[0.03] to-transparent" />
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
+// The reel's covers are sized from the window height, so the page fills the
+// window on any screen without a dead band or a vertical scroll.
+const subscribeToResize = (onChange: () => void) => {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+};
+const readWindowHeight = () => window.innerHeight;
 
 export default function CollectionsPage() {
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -141,6 +42,8 @@ export default function CollectionsPage() {
   const [items, setItems] = useState<CollectionItemView[]>([]);
   const [awardsMap, setAwardsMap] = useState<Map<number, MediaAward[]>>(new Map());
   const { bindTooltip } = useHoverTooltip();
+  const windowHeight = useSyncExternalStore(subscribeToResize, readWindowHeight);
+  const coverWidth = reelCoverWidth(windowHeight);
 
   // Eras
   const [eras, setEras] = useState<Era[]>([]);
@@ -157,17 +60,14 @@ export default function CollectionsPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [collectionToDelete, setCollectionToDelete] = useState<Collection | null>(null);
   const [itemToRemove, setItemToRemove] = useState<MediaEntry | null>(null);
-  const isVirtualized = items.length >= DEFAULT_GRID_VIRTUALIZATION_THRESHOLD;
 
-  // Era bands are derived from item order and the grid's column count — the same
-  // count the grid itself lays out with — so no DOM measurement is involved.
-  const columnCount = useResponsiveColumnCount(COLLECTION_GRID_COLUMNS);
-  const lightSources = useMemo(() => items.map(castsCardLight), [items]);
-  // Driven by the era columns already joined onto each item, not the `eras`
-  // list, so bands never blink out while the two are refetched in sequence.
-  const bands = useMemo(() => buildEraBands(items, columnCount), [columnCount, items]);
+  // The header wall's covers, in collection order.
+  const wallPaths = useMemo(
+    () => items.map((item) => item.image_url).filter((path): path is string => Boolean(path)),
+    [items]
+  );
 
-  // The index grid's order. `collections` always holds the stored Custom order
+  // The index's order. `collections` always holds the stored Custom order
   // as the query returned it; every other mode is derived here, so switching
   // sorts never costs a query and never disturbs the saved arrangement.
   const orderedCollections = useMemo(
@@ -177,7 +77,7 @@ export default function CollectionsPage() {
   const canReorder = sortMode === "custom" && collections.length > 1;
 
   const collectionSensors = useSensors(
-    // Cards are clickable, so a drag only begins once the pointer has actually
+    // Rows are clickable, so a drag only begins once the pointer has actually
     // travelled — otherwise opening a collection would register as a drag.
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -203,7 +103,7 @@ export default function CollectionsPage() {
     if (oldIndex === -1 || newIndex === -1) return;
 
     // Renumber locally so the Custom comparator reproduces exactly this order,
-    // then persist. A failed write refetches rather than leaving the grid
+    // then persist. A failed write refetches rather than leaving the list
     // showing an arrangement the database never accepted.
     const reordered = arrayMove(orderedCollections, oldIndex, newIndex)
       .map((col, index) => ({ ...col, sort_order: index }));
@@ -228,9 +128,10 @@ export default function CollectionsPage() {
     }
   };
 
-  const handleSelectCollection = async (col: Collection) => {
+  const handleSelectCollection = useCallback(async (col: Collection) => {
     await refreshSelectedCollection(col);
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleCreate = async (name: string, desc: string) => {
     await collectionsLogic.createCollection(name, desc);
@@ -245,11 +146,11 @@ export default function CollectionsPage() {
     }
   };
 
-  const handleDeleteCollection = (e: React.MouseEvent, col: Collection) => {
+  const handleDeleteCollection = useCallback((e: React.MouseEvent, col: Collection) => {
     e.stopPropagation();
     setCollectionToDelete(col);
     setDeleteConfirmOpen(true);
-  };
+  }, []);
 
   const confirmDeleteCollection = async () => {
     if (collectionToDelete) {
@@ -289,11 +190,11 @@ export default function CollectionsPage() {
     }
   };
 
-  // Handle editing from MediaCard dropdown
-  const handleEditFromCard = (entry: MediaEntry) => {
+  // Handle editing from a card's menu
+  const handleEditFromCard = useCallback((entry: MediaEntry) => {
     setEditingEntry(entry);
     setEditModalOpen(true);
-  };
+  }, []);
 
   // Handle save from edit modal
   const handleEditSave = async (data: Partial<MediaEntry>) => {
@@ -314,11 +215,40 @@ export default function CollectionsPage() {
     await refreshSelectedCollection(selectedCollection);
   };
 
-  const handleAssignEra = async (entryId: number, eraId: number | null) => {
+  const handleAssignEra = useCallback(async (entryId: number, eraId: number | null) => {
     if (!selectedCollection) return;
     await collectionsLogic.setItemEra(selectedCollection.id, entryId, eraId);
     await refreshSelectedCollection(selectedCollection);
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCollection]);
+
+  // A boundary dragged on the era rail re-assigns the titles it passed over.
+  // The rail redraws from local state at once; the writes follow, and a failed
+  // one refetches rather than leaving the rail showing what wasn't saved.
+  const handleChangeEras = useCallback(async (changes: EraChange[]) => {
+    if (!selectedCollection || changes.length === 0) return;
+    const byEntry = new Map(changes.map((change) => [change.entryId, change.eraId]));
+    setItems((current) => {
+      // A boundary only ever hands titles to a neighbouring stretch, so the
+      // era each change names is already on some title in the reel.
+      const eraLook = new Map(current.map((item) => [item.era_id, { era_name: item.era_name, era_color: item.era_color }]));
+      return current.map((item) => {
+        if (!byEntry.has(item.id)) return item;
+        const eraId = byEntry.get(item.id) ?? null;
+        const look = eraLook.get(eraId) ?? { era_name: null, era_color: null };
+        return { ...item, era_id: eraId, ...look };
+      });
+    });
+    try {
+      for (const change of changes) {
+        await collectionsLogic.setItemEra(selectedCollection.id, change.entryId, change.eraId);
+      }
+    } catch (error) {
+      reportMutationError("Could not move the era boundary.", error);
+      await refreshSelectedCollection(selectedCollection);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCollection]);
 
   // Expansions modal for a parent game card
   const navigate = useNavigate();
@@ -338,8 +268,8 @@ export default function CollectionsPage() {
     return () => window.removeEventListener('media:open-expansions', handler);
   }, []);
 
-  // Handle delete from MediaCard dropdown
-  const handleDeleteFromCard = async (id: number) => {
+  // Handle delete from a card's menu
+  const handleDeleteFromCard = useCallback(async (id: number) => {
     try {
       await dbService.deleteEntry(id);
       if (selectedCollection) {
@@ -350,189 +280,95 @@ export default function CollectionsPage() {
       console.error("Failed to delete entry:", error);
       reportMutationError("Could not delete this entry.", error);
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCollection]);
 
-  // --- VIEW 1: DETAIL (Grid of Items) ---
-  // The entrance animation lives on the inner wrapper, not the outer one: its
-  // staggered translate would otherwise drag each era band segment out of line
-  // with its neighbours and tear every seam for the length of the animation.
-  const renderCollectionItem = (entry: CollectionItemView, index: number) => {
-    const band = bands.get(entry.id);
-    return (
-      <div key={entry.id} className="relative z-10 group">
-        {band && <EraBandLayer band={band} />}
-        <div
-          className="relative collection-item-enter"
-          style={{ animationDelay: `${Math.min(index * 50, 300)}ms` }}
-        >
-          <MediaCard
-            entry={entry}
-            imagePriority="auto"
-            onEdit={handleEditFromCard}
-            onDelete={handleDeleteFromCard}
-            onNavigateToParent={handleNavigateToParent}
-            awards={entry.id ? awardsMap.get(entry.id) : undefined}
-            topLeftActions={
-              <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setItemToRemove(entry);
-                  }}
-                  {...bindTooltip("Remove from collection")}
-                  className="w-7 h-7 flex items-center justify-center rounded-full bg-black/50 group-hover:backdrop-blur-sm border border-white/10 hover:bg-rose-500/30 hover:border-rose-400/40 text-white/80 hover:text-rose-200 transition-all opacity-0 group-hover:opacity-100 shadow-sm"
-                >
-                  <Trash2 size={13} />
-                  <span className="sr-only">Remove from collection</span>
-                </button>
-                <EraAssignMenu
-                  eras={eras}
-                  currentEraId={entry.era_id}
-                  onAssign={(eraId) => handleAssignEra(entry.id, eraId)}
-                />
-              </>
-            }
-          />
-        </div>
-        {band?.label && <EraBandLabel band={band} />}
-      </div>
-    );
-  };
+  const openPicker = useCallback(() => setPickerOpen(true), []);
 
+  // Shared by both views: Delete Collection can be reached from the index
+  // row and from inside a collection's ⋯ menu.
+  const deleteConfirm = (
+    <ConfirmDialog
+      isOpen={deleteConfirmOpen && collectionToDelete !== null}
+      title="Delete Collection"
+      subject={collectionToDelete?.name}
+      onConfirm={confirmDeleteCollection}
+      onClose={() => {
+        setDeleteConfirmOpen(false);
+        setCollectionToDelete(null);
+      }}
+    >
+      Items in this collection will not be deleted from your library.
+    </ConfirmDialog>
+  );
+
+  // --- VIEW 1: A COLLECTION (the Reel) ---
   if (selectedCollection) {
     return (
-      <div className="space-y-6">
-        {/* Enhanced Header with gradient background */}
-        <header className="relative overflow-hidden rounded-2xl border border-white/10 p-6 collection-header-enter" style={{ background: `linear-gradient(to right, color-mix(in srgb, var(--color-primary) 10%, transparent), color-mix(in srgb, var(--color-secondary) 5%, transparent))` }}>
-          {/* Decorative background elements */}
-          <div className="absolute top-0 right-0 w-64 h-64 rounded-full blur-3xl" style={{ background: `color-mix(in srgb, var(--color-primary) 10%, transparent)` }} />
-          <div className="absolute bottom-0 left-0 w-48 h-48 rounded-full blur-3xl" style={{ background: `color-mix(in srgb, var(--color-secondary) 10%, transparent)` }} />
-
-          <div className="relative z-10 flex flex-col gap-4">
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => setSelectedCollection(null)}
-                className="p-2.5 hover:bg-white/10 rounded-xl transition-all border border-white/10 hover:border-white/20 hover:scale-105"
-              >
-                <ChevronLeft size={22} />
-              </button>
-              <div className="flex-1">
-                <h2 className="text-3xl font-bold bg-clip-text text-transparent" style={{ backgroundImage: `linear-gradient(to right, var(--color-primary), var(--color-secondary))` }}>
-                  {selectedCollection.name}
-                </h2>
-                <p className="text-gray-400 mt-1">{selectedCollection.description || "Your curated collection"}</p>
+      <div className="reel-page">
+        <header className="reel-head">
+          <ReelWall paths={wallPaths} />
+          <div className="reel-head-inner">
+            <button type="button" onClick={() => setSelectedCollection(null)} className="reel-back">
+              <ChevronLeft size={15} strokeWidth={2.4} />
+              Collections
+            </button>
+            <div className="reel-title-row">
+              <div className="min-w-0 max-w-[700px]">
+                <h1 className="reel-title">{selectedCollection.name}</h1>
+                {selectedCollection.description && <p className="reel-desc">{selectedCollection.description}</p>}
               </div>
-
-              {/* Stats badges */}
-              <div className="flex items-center gap-3">
-                <div className="collection-stat-badge px-4 py-2 rounded-xl flex items-center gap-2">
-                  <FolderOpen size={16} style={{ color: 'var(--color-primary)' }} />
-                  <span className="font-bold text-white">{items.length}</span>
-                  <span className="text-gray-400 text-sm">items</span>
-                </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStatsOpen(true)}
+                  disabled={items.length === 0}
+                  className="reel-round"
+                  {...bindTooltip("Stats")}
+                >
+                  <BarChart3 size={17} />
+                  <span className="sr-only">Stats</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditCollectionOpen(true)}
+                  className="reel-round"
+                  {...bindTooltip("Edit name and description")}
+                >
+                  <Pencil size={16} />
+                  <span className="sr-only">Edit name and description</span>
+                </button>
+                <CollectionMoreMenu
+                  canReorder={items.length > 1}
+                  onReorder={() => setReorderOpen(true)}
+                  onEras={() => setErasOpen(true)}
+                  onDelete={() => {
+                    setCollectionToDelete(selectedCollection);
+                    setDeleteConfirmOpen(true);
+                  }}
+                />
+                <button type="button" onClick={openPicker} className="reel-primary ml-1">
+                  <Plus size={15} strokeWidth={2.6} />
+                  Add titles
+                </button>
               </div>
-            </div>
-
-            <div className="flex gap-2 justify-end">
-              {/* Edit Button */}
-              <button
-                onClick={() => setEditCollectionOpen(true)}
-                className="flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 px-4 py-2.5 rounded-xl font-semibold transition-all"
-              >
-                <Pencil size={18} />
-                Edit
-              </button>
-
-              {/* Reorder Button */}
-              <button
-                onClick={() => setReorderOpen(true)}
-                disabled={items.length < 2}
-                className="flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 px-4 py-2.5 rounded-xl font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <ArrowUpDown size={18} />
-                Reorder
-              </button>
-
-              {/* Eras Button */}
-              <button
-                onClick={() => setErasOpen(true)}
-                className="flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 px-4 py-2.5 rounded-xl font-semibold transition-all"
-              >
-                <Layers size={18} />
-                Eras
-              </button>
-
-              {/* Stats Button */}
-              <button
-                onClick={() => setStatsOpen(true)}
-                disabled={items.length === 0}
-                className="flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 px-4 py-2.5 rounded-xl font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <BarChart3 size={18} />
-                Stats
-              </button>
-
-              <button
-                onClick={() => setPickerOpen(true)}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold transition-all hover:scale-[1.02] hover:brightness-110 text-white"
-                style={{ background: `linear-gradient(to right, var(--color-primary), var(--color-secondary))`, boxShadow: `0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)` }}
-              >
-                <Plus size={18} />
-                Add Items
-              </button>
             </div>
           </div>
         </header>
 
-        {items.length === 0 ? (
-          <div className="relative flex flex-col items-center justify-center py-24 border-2 border-dashed border-white/10 rounded-2xl bg-gradient-to-br from-white/[0.02] to-transparent overflow-hidden">
-            {/* Floating decorations */}
-            <div className="absolute top-10 left-10 w-20 h-20 rounded-full blur-2xl animate-float-decoration" style={{ background: `color-mix(in srgb, var(--color-primary) 10%, transparent)` }} />
-            <div className="absolute bottom-10 right-10 w-16 h-16 rounded-full blur-2xl animate-float-decoration" style={{ background: `color-mix(in srgb, var(--color-secondary) 10%, transparent)`, animationDelay: '-2s' }} />
-
-            <div className="relative z-10 flex flex-col items-center">
-              <div className="p-4 rounded-2xl mb-4" style={{ background: `linear-gradient(to bottom right, color-mix(in srgb, var(--color-primary) 20%, transparent), color-mix(in srgb, var(--color-secondary) 20%, transparent))` }}>
-                <Layers size={40} style={{ color: 'var(--color-primary)' }} />
-              </div>
-              <p className="text-lg text-gray-400 mb-2">This collection is empty</p>
-              <p className="text-sm text-gray-500 mb-6">Start building your collection by adding items</p>
-              <button
-                onClick={() => setPickerOpen(true)}
-                className="flex items-center gap-2 px-6 py-3 rounded-xl font-semibold transition-all hover:brightness-110 text-white"
-                style={{ background: `linear-gradient(to right, var(--color-primary), var(--color-secondary))`, boxShadow: `0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)` }}
-              >
-                <Plus size={18} />
-                Add your first item
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className={`relative ${isVirtualized ? '' : `grid ${COLLECTION_GRID_COLUMN_CLASSES} gap-6`}`}>
-            {isVirtualized ? (
-              <VirtualizedCardGrid
-                items={items}
-                getItemKey={(entry) => entry.id}
-                columns={COLLECTION_GRID_COLUMNS}
-                gap={24}
-                estimatedRowHeight={420}
-                threshold={1}
-                className="relative z-10"
-                ariaLabel={`${selectedCollection.name} collection`}
-                lightSource={castsCardLight}
-                renderItem={(entry, index) => renderCollectionItem(entry, index)}
-              />
-            ) : (
-              // Below the threshold this grid is plain CSS, so it hands out
-              // the 10/10 light itself, as VirtualizedCardGrid does.
-              items.map((entry, index) => (
-                <CardLightContext.Provider key={entry.id} value={incomingLight(lightSources, index, columnCount)}>
-                  {renderCollectionItem(entry, index)}
-                </CardLightContext.Provider>
-              ))
-            )}
-          </div>
-        )}
+        <CollectionReel
+          items={items}
+          eras={eras}
+          awardsMap={awardsMap}
+          coverWidth={coverWidth}
+          onEdit={handleEditFromCard}
+          onDelete={handleDeleteFromCard}
+          onNavigateToParent={handleNavigateToParent}
+          onRemove={setItemToRemove}
+          onAssignEra={handleAssignEra}
+          onChangeEras={handleChangeEras}
+          onAddTitles={openPicker}
+        />
 
         <CollectionItemPicker
           isOpen={pickerOpen}
@@ -555,7 +391,6 @@ export default function CollectionsPage() {
           title="Reorder Collection"
         />
 
-        {/* Manage Eras Modal */}
         <ErasModal
           isOpen={erasOpen}
           onClose={() => setErasOpen(false)}
@@ -563,7 +398,6 @@ export default function CollectionsPage() {
           onSave={handleErasSave}
         />
 
-        {/* Collection Stats Modal */}
         <CollectionStatsModal
           isOpen={statsOpen}
           onClose={() => setStatsOpen(false)}
@@ -572,7 +406,6 @@ export default function CollectionsPage() {
           eras={eras}
         />
 
-        {/* Edit Collection Modal */}
         <CollectionModal
           isOpen={editCollectionOpen}
           onClose={() => setEditCollectionOpen(false)}
@@ -582,7 +415,6 @@ export default function CollectionsPage() {
           mode="edit"
         />
 
-        {/* Edit Entry Modal */}
         <EntryForm
           isOpen={editModalOpen}
           onClose={() => { setEditModalOpen(false); setEditingEntry(null); }}
@@ -590,7 +422,6 @@ export default function CollectionsPage() {
           initialData={editingEntry}
         />
 
-        {/* Expansions modal for a parent game */}
         {expansionsParent && (
           <ExpansionsModal
             isOpen
@@ -616,154 +447,73 @@ export default function CollectionsPage() {
         >
           It will be removed from <span className="font-semibold text-white">{selectedCollection.name}</span>. The entry stays in your library.
         </ConfirmDialog>
+
+        {deleteConfirm}
       </div>
     );
   }
 
-  // --- VIEW 2: LIST (Grid of Collections) ---
-  // `h-full` matters once a card is wrapped for dragging: the wrapper becomes
-  // the stretched grid item, and without it the card would shrink to its own
-  // content and break the even card heights within a row.
-  const renderCollectionCard = (col: Collection, index: number) => (
-    <div
-      onClick={() => handleSelectCollection(col)}
-      className="relative h-full collection-card-gradient border border-white/10 rounded-2xl overflow-hidden transition-all duration-300 cursor-pointer group hover:shadow-2xl card-shine collection-card-enter"
-      style={{ animationDelay: `${Math.min(index * 60, 300)}ms` }}
-    >
-      {/* Watermark number */}
-      <div className="collection-watermark -top-4 -right-2 group-hover:text-white/[0.04] transition-all">
-        #{index + 1}
-      </div>
-
-      {/* Glow effect on hover */}
-      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-all duration-500 z-0" style={{ background: `linear-gradient(to bottom right, color-mix(in srgb, var(--color-primary) 10%, transparent), color-mix(in srgb, var(--color-secondary) 5%, transparent))` }} />
-
-      {/* Thumbnail Grid */}
-      <div className="aspect-video w-full border-b border-white/5 collection-thumbnails relative z-10">
-        <CollectionThumbnails images={col.thumbnails || []} />
-
-        {/* Overlay gradient */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-      </div>
-
-      <div className="relative z-10 p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex-1 min-w-0">
-            <h3 className="font-bold text-lg text-white transition-all truncate">
-              {col.name}
-            </h3>
-            <div className="flex items-center gap-2 mt-2">
-              <div className="collection-stat-badge px-2.5 py-1 rounded-lg flex items-center gap-1.5">
-                <FolderOpen size={12} style={{ color: 'var(--color-primary)' }} />
-                <span className="text-sm font-semibold text-white">{col.item_count}</span>
-                <span className="text-xs text-gray-400">items</span>
-              </div>
-            </div>
-          </div>
-          <button
-            onClick={(e) => handleDeleteCollection(e, col)}
-            className="p-2 text-gray-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all opacity-0 group-hover:opacity-100"
-          >
-            <Trash2 size={16} />
-          </button>
-        </div>
-
-        {/* Description if available */}
-        {col.description && (
-          <p className="text-sm text-gray-500 mt-2 line-clamp-2">{col.description}</p>
-        )}
-      </div>
-    </div>
-  );
-
-  const collectionsGrid = (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+  // --- VIEW 2: ALL COLLECTIONS ---
+  const rows = (
+    <div className="flex flex-col">
       {orderedCollections.map((col, index) =>
         canReorder ? (
           <SortableCollectionCard key={col.id} id={col.id}>
-            {renderCollectionCard(col, index)}
+            <CollectionDeckRow collection={col} index={index} onOpen={handleSelectCollection} onDelete={handleDeleteCollection} />
           </SortableCollectionCard>
         ) : (
-          <Fragment key={col.id}>{renderCollectionCard(col, index)}</Fragment>
+          <Fragment key={col.id}>
+            <CollectionDeckRow collection={col} index={index} onOpen={handleSelectCollection} onDelete={handleDeleteCollection} />
+          </Fragment>
         )
       )}
     </div>
   );
 
   return (
-    <div className="space-y-8">
-      {/* Enhanced Header. `relative z-30` is what keeps the sort menu on top of
-          the grid: both the header and every card carry a `forwards` entrance
-          animation on opacity/transform, so each is its own stacking context and
-          the later-in-DOM cards would otherwise paint over the open panel no
-          matter how high its own z-index is. */}
-      <header className="relative z-30 flex items-center justify-between collection-header-enter">
-        <div>
-          <h2 className="text-3xl font-bold bg-clip-text text-transparent inline-flex items-center gap-3" style={{ backgroundImage: `linear-gradient(to right, var(--color-primary), var(--color-secondary))` }}>
-            <div className="p-2 rounded-xl" style={{ background: `linear-gradient(to bottom right, color-mix(in srgb, var(--color-primary) 20%, transparent), color-mix(in srgb, var(--color-secondary) 20%, transparent))` }}>
-              <Layers style={{ color: 'var(--color-primary)' }} size={24} />
-            </div>
-            Collections
-          </h2>
-          <p className="text-gray-400 mt-1">Curate and organize your favorite media groups</p>
-        </div>
-        <div className="flex items-center gap-3">
+    <div className="pb-10">
+      {/* `relative z-30` keeps the sort menu above the rows: each row carries
+          a `backwards`-filled entrance animation and is its own stacking
+          context, so later rows would otherwise paint over the open panel. */}
+      <header className="reel-index-head relative z-30 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h1 className="text-[30px] font-extrabold leading-[38px] tracking-[-0.025em] text-white">Collections</h1>
+        <div className="flex items-center gap-2.5">
           {collections.length > 0 && (
             <CollectionSortMenu mode={sortMode} onChange={handleSortModeChange} />
           )}
-          <button
-            onClick={() => setCreateOpen(true)}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold transition-all hover:scale-[1.02] hover:brightness-110 text-white"
-            style={{ background: `linear-gradient(to right, var(--color-primary), var(--color-secondary))`, boxShadow: `0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)` }}
-          >
-            <Plus size={18} />
-            New Collection
+          <button type="button" onClick={() => setCreateOpen(true)} className="reel-primary">
+            <Plus size={15} strokeWidth={2.6} />
+            New collection
           </button>
         </div>
       </header>
 
       {collections.length === 0 ? (
-        <div className="relative text-center py-24 border-2 border-dashed border-white/10 rounded-2xl bg-gradient-to-br from-white/[0.02] to-transparent overflow-hidden">
-          {/* Floating decorations */}
-          <div className="absolute top-10 left-1/4 w-24 h-24 rounded-full blur-3xl animate-float" style={{ background: `color-mix(in srgb, var(--color-primary) 10%, transparent)` }} />
-          <div className="absolute bottom-10 right-1/4 w-20 h-20 rounded-full blur-3xl animate-float-delayed" style={{ background: `color-mix(in srgb, var(--color-secondary) 10%, transparent)` }} />
-
-          <div className="relative z-10">
-            <div className="inline-block p-4 rounded-2xl mb-4" style={{ background: `linear-gradient(to bottom right, color-mix(in srgb, var(--color-primary) 20%, transparent), color-mix(in srgb, var(--color-secondary) 20%, transparent))` }}>
-              <Sparkles size={40} style={{ color: 'var(--color-primary)' }} />
-            </div>
-            <p className="text-lg text-gray-400 mb-2">No collections yet</p>
-            <p className="text-sm text-gray-500 mb-6">Create your first collection to start organizing</p>
-            <button
-              onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold transition-all hover:brightness-110 text-white"
-              style={{ background: `linear-gradient(to right, var(--color-primary), var(--color-secondary))`, boxShadow: `0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)` }}
-            >
-              <Plus size={18} />
-              Create your first collection
-            </button>
-          </div>
+        <div className="reel-index-head flex flex-col items-center justify-center py-24 text-center" style={{ animationDelay: "80ms" }}>
+          <Layers size={36} className="mb-5 text-gray-600" />
+          <h2 className="mb-2 text-xl font-bold text-white">No collections yet</h2>
+          <p className="mb-6 max-w-sm text-sm text-gray-400">
+            Group titles into a series, a year, a franchise — anything you want to keep in order.
+          </p>
+          <button type="button" onClick={() => setCreateOpen(true)} className="reel-primary">
+            <Plus size={15} strokeWidth={2.6} />
+            Create your first collection
+          </button>
         </div>
       ) : (
-        <div className="space-y-3">
-          {canReorder && (
-            <p className="flex items-center gap-1.5 text-xs text-gray-500">
-              <GripVertical size={12} />
-              Drag a collection to move it — your order is saved as you go
-            </p>
-          )}
+        <div className="mt-5">
           {canReorder ? (
             <DndContext
               sensors={collectionSensors}
               collisionDetection={closestCenter}
               onDragEnd={handleCollectionDragEnd}
             >
-              <SortableContext items={orderedCollections.map(col => col.id)} strategy={rectSortingStrategy}>
-                {collectionsGrid}
+              <SortableContext items={orderedCollections.map(col => col.id)} strategy={verticalListSortingStrategy}>
+                {rows}
               </SortableContext>
             </DndContext>
           ) : (
-            collectionsGrid
+            rows
           )}
         </div>
       )}
@@ -774,18 +524,7 @@ export default function CollectionsPage() {
         onSubmit={handleCreate}
       />
 
-      <ConfirmDialog
-        isOpen={deleteConfirmOpen && collectionToDelete !== null}
-        title="Delete Collection"
-        subject={collectionToDelete?.name}
-        onConfirm={confirmDeleteCollection}
-        onClose={() => {
-          setDeleteConfirmOpen(false);
-          setCollectionToDelete(null);
-        }}
-      >
-        Items in this collection will not be deleted from your library.
-      </ConfirmDialog>
+      {deleteConfirm}
     </div>
   );
 }

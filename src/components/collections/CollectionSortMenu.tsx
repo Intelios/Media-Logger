@@ -38,27 +38,21 @@ export function CollectionSortMenu({ mode, onChange }: CollectionSortMenuProps) 
   return (
     <div className="relative" ref={containerRef}>
       <button
+        type="button"
         onClick={() => setIsOpen(open => !open)}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        className={cn(
-          "flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border transition-all",
-          isOpen
-            ? "bg-white/10 border-white/20 text-white"
-            : "bg-white/5 border-white/10 text-gray-300 hover:bg-white/10 hover:border-white/20"
-        )}
+        className={cn("reel-sort", isOpen && "is-open")}
       >
-        <ArrowUpDown size={16} />
-        <span>
-          Sort: <span className="text-white">{getCollectionSortLabel(mode)}</span>
-        </span>
-        <ChevronDown size={14} className={cn("transition-transform", isOpen && "rotate-180")} />
+        <ArrowUpDown size={14} className="text-[#8e8e93]" />
+        {getCollectionSortLabel(mode)}
+        <ChevronDown size={14} className={cn("text-[#8e8e93] transition-transform duration-300", isOpen && "rotate-180")} />
       </button>
 
       {isOpen && (
         <div
           role="menu"
-          className="absolute right-0 mt-2 w-64 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden p-1.5 space-y-0.5"
+          className="reel-menu w-64 space-y-0.5"
         >
           {COLLECTION_SORT_OPTIONS.map(option => {
             const isActive = option.mode === mode;
@@ -72,8 +66,8 @@ export function CollectionSortMenu({ mode, onChange }: CollectionSortMenuProps) 
                   setIsOpen(false);
                 }}
                 className={cn(
-                  "w-full flex items-start justify-between gap-2 px-3 py-2 rounded-lg text-sm transition-colors text-left",
-                  isActive ? "bg-primary/10 text-primary font-medium" : "text-gray-300 hover:bg-white/5"
+                  "w-full flex items-start justify-between gap-2 px-3 py-2 rounded-[9px] text-[13.5px] transition-colors text-left",
+                  isActive ? "bg-white/[0.06] text-white font-semibold" : "text-[#e5e5ea] hover:bg-white/[0.08]"
                 )}
               >
                 <span className="min-w-0">
@@ -81,13 +75,13 @@ export function CollectionSortMenu({ mode, onChange }: CollectionSortMenuProps) 
                   <span
                     className={cn(
                       "block text-xs mt-0.5",
-                      isActive ? "text-primary/70" : "text-gray-500"
+                      isActive ? "text-[#98989f]" : "text-[#8e8e93]"
                     )}
                   >
                     {option.hint}
                   </span>
                 </span>
-                {isActive && <Check size={14} className="mt-0.5 shrink-0" />}
+                {isActive && <Check size={14} className="mt-0.5 shrink-0 text-primary" />}
               </button>
             );
           })}

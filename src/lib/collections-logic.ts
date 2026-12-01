@@ -8,8 +8,22 @@ export interface Collection {
   created_date: string;
   sort_order: number; // Position under the Custom sort on the Collections screen
   item_count?: number; // Calculated field
-  thumbnails?: string[]; // For cover preview
+  /** The first DECK_LIMIT covers in collection order, for the index's deck. */
+  deck?: CollectionDeckCover[];
+  /** Earliest and latest completion dates among its titles. */
+  first_date?: string | null;
+  last_date?: string | null;
 }
+
+export interface CollectionDeckCover {
+  image_url: string;
+  name: string;
+  era_name: string | null;
+  era_color: string | null;
+}
+
+/** How many covers the Collections index fans out per collection. */
+export const DECK_LIMIT = 40;
 
 // A named, colored sub-grouping within a collection. Eras are a pure overlay:
 // they never reorder items, they only let the UI draw a bracket around the
@@ -43,7 +57,8 @@ export const collectionsLogic = {
     // Returned in the Custom order; the Collections screen re-sorts in memory
     // when another sort mode is active (see `src/lib/collections/sorting.ts`).
     const cols = await db.select<(Collection & { item_count: number })[]>(
-      `SELECT c.id, c.name, c.description, c.created_date, c.sort_order, COUNT(m.id) as item_count
+      `SELECT c.id, c.name, c.description, c.created_date, c.sort_order, COUNT(m.id) as item_count,
+              MIN(m.completion_date) AS first_date, MAX(m.completion_date) AS last_date
        FROM collections c
        LEFT JOIN collection_items ci ON ci.collection_id = c.id
        LEFT JOIN entries m ON ci.media_id = m.id${adultExclusionSql()}
@@ -51,51 +66,57 @@ export const collectionsLogic = {
        ORDER BY c.sort_order ASC, c.name ASC`
     );
 
-    // Fetch only the first 4 visible thumbnails per collection. A window
-    // function ranks each collection's candidates in the DB so we transfer at
-    // most 4 rows per collection instead of every item. Adult entries are
-    // excluded here when the Adult Media setting is off (m.entry_type resolves
-    // unambiguously — collection_items has no entry_type column).
-    const thumbnailRows = await db.select<{ collection_id: number; image_url: string }[]>(
-      `SELECT collection_id, image_url
+    // The deck: the first DECK_LIMIT covers per collection, in collection
+    // order, with each one's era colour for the ribbon under it. A window
+    // function ranks each collection's candidates in the DB so at most
+    // DECK_LIMIT rows per collection cross the bridge, never every item.
+    // Adult entries are excluded when the Adult Media setting is off
+    // (m.entry_type resolves unambiguously — neither collection_items nor
+    // collection_eras has an entry_type column).
+    const deckRows = await db.select<({ collection_id: number } & CollectionDeckCover)[]>(
+      `SELECT collection_id, image_url, name, era_name, era_color
        FROM (
-         SELECT ci.collection_id AS collection_id, m.image_url AS image_url,
+         SELECT ci.collection_id AS collection_id, m.image_url AS image_url, m.name AS name,
+                ce.name AS era_name, ce.color AS era_color,
                 ROW_NUMBER() OVER (
                   PARTITION BY ci.collection_id
                   ORDER BY ci.sort_order ASC, ci.id ASC
                 ) AS rn
          FROM collection_items ci
          JOIN entries m ON ci.media_id = m.id
+         LEFT JOIN collection_eras ce ON ce.id = ci.era_id
          WHERE m.image_url IS NOT NULL AND m.image_url <> ''${adultExclusionSql()}
        )
-       WHERE rn <= 4
+       WHERE rn <= ${DECK_LIMIT}
        ORDER BY collection_id ASC, rn ASC`
     );
 
-    const thumbnailsByCollection = new Map<number, string[]>();
-    for (const row of thumbnailRows) {
-      const existing = thumbnailsByCollection.get(row.collection_id) || [];
-      existing.push(row.image_url);
-      thumbnailsByCollection.set(row.collection_id, existing);
+    const deckByCollection = new Map<number, CollectionDeckCover[]>();
+    for (const { collection_id, image_url, name, era_name, era_color } of deckRows) {
+      const existing = deckByCollection.get(collection_id) || [];
+      existing.push({ image_url, name, era_name, era_color });
+      deckByCollection.set(collection_id, existing);
     }
 
     for (const col of cols) {
-      col.thumbnails = thumbnailsByCollection.get(col.id) || [];
+      col.deck = deckByCollection.get(col.id) || [];
     }
 
     return cols;
   },
 
-  // 2. Get Items in a Collection
+  // 2. Get Items in a Collection. Adult entries are left out when the Adult
+  // Media setting is off, as on the index (m.entry_type resolves
+  // unambiguously: neither collection_items nor collection_eras has one).
   async getCollectionItems(collectionId: number): Promise<CollectionItemView[]> {
     const db = await dbService.connect();
     return await db.select<CollectionItemView[]>(
         `SELECT m.*, ce.id AS era_id, ce.name AS era_name, ce.color AS era_color
-         FROM collection_items ci 
-         JOIN entries m ON ci.media_id = m.id 
+         FROM collection_items ci
+         JOIN entries m ON ci.media_id = m.id
          LEFT JOIN collection_eras ce ON ce.id = ci.era_id
-         WHERE ci.collection_id = $1 
-         ORDER BY ci.sort_order ASC`,
+         WHERE ci.collection_id = $1${adultExclusionSql()}
+         ORDER BY ci.sort_order ASC, ci.id ASC`,
         [collectionId]
     );
   },
@@ -198,13 +219,23 @@ export const collectionsLogic = {
     await db.execute("DELETE FROM collection_items WHERE collection_id = $1 AND media_id = $2", [collectionId, mediaId]);
   },
 
-  // 7. Update Item Order
+  // 7. Update Item Order. `mediaIds` is the order of the items on screen,
+  // which leaves out adult entries while Adult Media is off. They fill the
+  // positions the shown items held, so hidden items keep their own places
+  // instead of colliding with the renumbered ones.
   async updateItemOrder(collectionId: number, mediaIds: number[]) {
     const db = await dbService.connect();
+    const stored = await db.select<{ media_id: number }[]>(
+      `SELECT media_id FROM collection_items WHERE collection_id = $1 ORDER BY sort_order ASC, id ASC`,
+      [collectionId]
+    );
+    const shown = new Set(mediaIds);
+    const next = mediaIds[Symbol.iterator]();
+    const fullOrder = stored.map(({ media_id }) => (shown.has(media_id) ? next.next().value ?? media_id : media_id));
     await invoke('database_reorder_collection_items', {
       databaseUrl: db.path,
       collectionId,
-      mediaIds,
+      mediaIds: fullOrder,
     });
   },
 
