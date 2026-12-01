@@ -4249,6 +4249,87 @@ html[data-debug-outlines="true"] textarea {
   top: 46px;
 }
 
+/* Corner blend. Where the pane rounds away from the page, a notch of the
+   column's tint sits against the page's top-left and bottom-left corners.
+   Over a flat page the two match, but over art (Home's backdrop, a profile's
+   cover wall, the pinned profile bar) the notch read as a hard gap. So the
+   page's own corners fade into that same tint and the notch flows into it.
+   These are small static layers over the scroll area, never a mask on it, so
+   scrolling composites exactly as before. */
+.page-area {
+  --pc-rx: 40px;
+  --pc-ry: 52px;
+}
+
+/* Collapsed on macOS the pane drops below the traffic lights, so the notch
+   runs further down the page's edge. Narrower, so it stays clear of content. */
+.sb--mac.sb--compact + .page-area {
+  --pc-rx: 32px;
+  --pc-ry: 96px;
+}
+
+.page-tint {
+  background-color: var(--color-background);
+}
+
+.page-corner {
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  width: var(--pc-rx);
+  height: var(--pc-ry);
+  pointer-events: none;
+}
+
+.page-corner--top {
+  top: 0;
+  background: radial-gradient(
+    var(--pc-rx) var(--pc-ry) at 0 0,
+    var(--color-background) 0%,
+    color-mix(in srgb, var(--color-background) 85%, transparent) 35%,
+    color-mix(in srgb, var(--color-background) 45%, transparent) 60%,
+    color-mix(in srgb, var(--color-background) 15%, transparent) 80%,
+    transparent 100%
+  );
+}
+
+.page-corner--bottom {
+  bottom: 0;
+  background: radial-gradient(
+    var(--pc-rx) var(--pc-ry) at 0 100%,
+    var(--color-background) 0%,
+    color-mix(in srgb, var(--color-background) 85%, transparent) 35%,
+    color-mix(in srgb, var(--color-background) 45%, transparent) 60%,
+    color-mix(in srgb, var(--color-background) 15%, transparent) 80%,
+    transparent 100%
+  );
+}
+
+/* Clear glass: the tint is translucent, so a corner layer over the page's own
+   tint would darken flat pages' corners. Thin the page tint underneath by the
+   same amount: over a flat page the two stack back to the plain tint, over
+   art the corner still fades. Stops are solved for the Clear tint's 0.56
+   alpha (ThemeContext getGlassColors): 1 - 0.44 / (1 - 0.56 * corner). */
+[data-glass-style="clear"] .page-tint {
+  background:
+    radial-gradient(
+      var(--pc-rx) var(--pc-ry) at 0 0,
+      transparent 0%,
+      color-mix(in srgb, var(--color-background) 29%, transparent) 35%,
+      color-mix(in srgb, var(--color-background) 74%, transparent) 60%,
+      color-mix(in srgb, var(--color-background) 93%, transparent) 80%,
+      var(--color-background) 100%
+    ) top / 100% 50% no-repeat,
+    radial-gradient(
+      var(--pc-rx) var(--pc-ry) at 0 100%,
+      transparent 0%,
+      color-mix(in srgb, var(--color-background) 29%, transparent) 35%,
+      color-mix(in srgb, var(--color-background) 74%, transparent) 60%,
+      color-mix(in srgb, var(--color-background) 93%, transparent) 80%,
+      var(--color-background) 100%
+    ) bottom / 100% 50% no-repeat;
+}
+
 /* Only while the width animates: the incoming layout is wider than the pane
    for a moment, and must not spill over the page. */
 .sb-pane.is-resizing {

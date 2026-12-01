@@ -375,11 +375,12 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
           backdrop (Clear glass / vibrancy) — so tall pages looked darkened
           while short ones stayed clear. Keeping the tint on a fixed-size layer
           composites it once over the backdrop regardless of scroll height. */}
-      <div className="relative flex-1 min-w-0">
-        <div
-          className="pointer-events-none absolute inset-0 z-0"
-          style={{ backgroundColor: 'var(--color-background)' }}
-        />
+      <div className="page-area relative flex-1 min-w-0">
+        <div className="page-tint pointer-events-none absolute inset-0 z-0" />
+        {/* Fades the page's left corners into the sidebar's notch (index.css
+            "Corner blend"). */}
+        <div aria-hidden className="page-corner page-corner--top" />
+        <div aria-hidden className="page-corner page-corner--bottom" />
         <MainScrollContainerProvider scrollRef={mainScrollRef}>
         <main
           key={location.pathname}
