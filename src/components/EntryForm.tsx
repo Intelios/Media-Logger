@@ -1,16 +1,26 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { X, Upload, Save, Calendar as CalIcon, Sparkles, Tag, Star, Music, Book, Gamepad, FileText, StickyNote, Trophy, Check, Clock, RotateCcw, Captions, Puzzle, Search, Crop } from "lucide-react";
+import { Calendar, Captions, Check, CircleCheck, Clock, Crop, Puzzle, RotateCcw, Search, Trophy, Upload, X, type LucideIcon } from "lucide-react";
 import { open } from '@tauri-apps/plugin-dialog';
 import type { MediaEntry, AutocompleteOptions } from "../lib/db";
 import { dbService } from "../lib/db";
 import { cn } from "../lib/utils_ui";
-import { getReplayTerm, getVisibleEntryTypeOptions } from "../lib/media-config";
+import {
+  getEntryTypeIcon,
+  getReplayTerm,
+  getTypeAccentHex,
+  getVisibleEntryTypeOptions,
+  mergeGenres,
+  parseGenres,
+} from "../lib/media-config";
 import { useEscapeToClose } from "../lib/useEscapeToClose";
 import { useFocusTrap } from "../lib/useFocusTrap";
+import { useCoverPalette } from "../lib/cover-palette";
 import { AutocompleteInput } from "./AutocompleteInput";
 import { WinnerPicker } from "./WinnerPicker";
 import { reportMutationError } from "./MutationErrorToast";
+import { useHoverTooltip } from "./HoverTooltip";
+import { RatingDial } from "./RatingDial";
 import {
   cancelCoverImport,
   commitCoverImport,
@@ -22,7 +32,7 @@ import { CoverSearchModal } from "./CoverSearchModal";
 import { CoverFramingDialog } from "./CoverFramingDialog";
 import { coverFramingStyle, framedCoverSizing, parseCoverFraming, serializeCoverFraming } from "../lib/cover-framing";
 import { getCoverSearchAvailability } from "../lib/cover-search";
-import { getLocalTodayDate } from "../lib/dates";
+import { formatDate, getLocalDateDaysAgo, getLocalTodayDate } from "../lib/dates";
 
 interface EntryFormProps {
   initialData?: MediaEntry | null;
@@ -31,6 +41,40 @@ interface EntryFormProps {
   onSave: (data: Partial<MediaEntry>) => void | Promise<void>;
 }
 
+type FlagKey = "is_rewatch" | "own_local_copy" | "has_subtitles" | "is_platinum" | "is_early_access" | "is_expansion" | "is_completed";
+type TextFieldKey = "platform" | "franchise" | "series" | "author" | "artist" | "director" | "actress" | "update_version";
+
+interface FlagSpec {
+  key: FlagKey;
+  label: string;
+  Icon: LucideIcon;
+  /** The flag's colour when on; the same colours as the poster card's glyphs. */
+  color: string;
+  platinum?: boolean;
+}
+
+interface TextFieldSpec {
+  key: TextFieldKey;
+  label: string;
+  placeholder: string;
+  suggestions?: string[];
+  multiValue?: boolean;
+}
+
+/** Glow behind a cover with no palette (a freshly picked file, or no palette yet). */
+const FALLBACK_GLOW = "rgba(255, 255, 255, 0.28)";
+
+/** Sizes a textarea to its text, so it never scrolls inside itself. */
+const fitToContent = (textarea: HTMLTextAreaElement) => {
+  textarea.style.height = "auto";
+  textarea.style.height = `${textarea.scrollHeight}px`;
+};
+
+// Add or edit an entry, laid out as two pages. The left page is what the
+// entry is: its type (one bar across the top), the cover, the title, the
+// type's own fields, every flag in one group, and genres. The right page is
+// the log of it: the completion date, the rating dial, and the description
+// and notes side by side.
 export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormProps) {
   const [formData, setFormData] = useState<Partial<MediaEntry>>({});
   const [previewImage, setPreviewImage] = useState<string>("");
@@ -39,6 +83,10 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
   const [isParentPickerOpen, setIsParentPickerOpen] = useState(false);
   const [isCoverSearchOpen, setIsCoverSearchOpen] = useState(false);
   const [isFramingOpen, setIsFramingOpen] = useState(false);
+  const [parentImage, setParentImage] = useState<string | null>(null);
+  const [genreDraft, setGenreDraft] = useState("");
+  const [typeMarker, setTypeMarker] = useState<{ left: number; width: number } | null>(null);
+  const [markerReady, setMarkerReady] = useState(false);
   const stagedCoverRef = useRef<StagedCoverImport | null>(null);
   const [suggestions, setSuggestions] = useState<AutocompleteOptions>({
     platforms: [],
@@ -51,9 +99,16 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
     genres: [],
   });
   const modalRef = useRef<HTMLDivElement>(null);
+  const typeBarRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const { bindTooltip } = useHoverTooltip();
 
   useEscapeToClose(isOpen, onClose);
   useFocusTrap(isOpen, modalRef);
+
+  // Only a saved cover has a palette. A newly picked one falls back to a
+  // neutral glow until it is saved.
+  const palette = useCoverPalette(previewImage ? null : formData.image_url);
 
   // Load lightweight autocomplete suggestions from the DB instead of fetching
   // the entire entries table.
@@ -82,6 +137,8 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
       stagedCoverRef.current = null;
       setStagedCover(null);
       setIsFramingOpen(false);
+      setGenreDraft("");
+      setParentImage(null);
 
       if (initialData) {
         setFormData({
@@ -114,6 +171,9 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
         });
         setPreviewImage("");
       }
+    } else {
+      setMarkerReady(false);
+      setTypeMarker(null);
     }
 
     return () => {
@@ -167,25 +227,92 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
     if (previous) void cancelCoverImport(previous.token);
   };
 
-  // Resolve the linked parent game's display name when an existing expansion is
-  // opened for editing, so the "Link to base game" row shows a human-readable
-  // label instead of a bare id.
+  // Resolve the linked base game when an existing expansion is opened for
+  // editing, so the Base game row shows its name and cover, not a bare id.
   useEffect(() => {
     let cancelled = false;
-    if (isOpen && initialData?.parent_entry_id && !formData.parent_name) {
+    if (isOpen && initialData?.parent_entry_id) {
       dbService.getEntryById(initialData.parent_entry_id)
         .then((parent) => {
           if (!cancelled && parent) {
-            setFormData(prev => ({ ...prev, parent_name: parent.name }));
+            setParentImage(parent.image_url ?? null);
+            setFormData(prev => (prev.parent_name ? prev : { ...prev, parent_name: parent.name }));
           }
         })
-        .catch(() => { /* non-fatal: row just shows the id until reopened */ });
+        .catch(() => { /* non-fatal: the row just shows no name until reopened */ });
     }
     return () => { cancelled = true; };
   }, [isOpen, initialData]);
 
+  // The type bar's highlight is measured from the chosen button, because each
+  // type is as wide as its name needs; it follows the bar if the window resizes.
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const bar = typeBarRef.current;
+    if (!bar) return;
+
+    const measure = () => {
+      const selected = bar.querySelector<HTMLElement>('[aria-checked="true"]');
+      setTypeMarker(selected ? { left: selected.offsetLeft, width: selected.offsetWidth } : null);
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) measure();
+    });
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [isOpen, formData.entry_type]);
+
+  // The highlight jumps into place when the form opens and only slides after that.
+  useEffect(() => {
+    if (!isOpen || !typeMarker || markerReady) return;
+    const frame = requestAnimationFrame(() => setMarkerReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, typeMarker, markerReady]);
+
+  // The title grows with its text, so a long name shows in full. It re-fits
+  // when it is retyped, when its width changes, and once the font has loaded.
+  useLayoutEffect(() => {
+    if (titleRef.current) fitToContent(titleRef.current);
+  }, [isOpen, formData.name]);
+
+  useEffect(() => {
+    const title = titleRef.current;
+    if (!isOpen || !title) return;
+    const observer = new ResizeObserver(() => fitToContent(title));
+    observer.observe(title);
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) fitToContent(title);
+    });
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [isOpen]);
+
+  // Adding starts in the title. Editing focuses the sheet itself; otherwise the
+  // focus trap would land on the first type and ring it beside the real one.
+  const isEditing = Boolean(initialData?.id);
+  useEffect(() => {
+    if (isOpen && isEditing) modalRef.current?.focus({ preventScroll: true });
+  }, [isOpen, isEditing]);
+
+  const genres = useMemo(() => parseGenres(formData.genre ?? null), [formData.genre]);
+
+  const setGenres = (next: string[]) => {
+    setFormData(prev => ({ ...prev, genre: next.length > 0 ? next.join(", ") : null }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.name?.trim() || isSaving) return;
     setIsSaving(true);
 
     if (formData.is_expansion === 1 && formData.parent_entry_id != null) {
@@ -211,8 +338,12 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
         yearCompleted = parseInt(formData.completion_date.split('-')[0]);
       }
 
+      // Text still in the genre box counts, even if it never became a chip.
+      const finalGenres = mergeGenres(genres, genreDraft);
+
       await onSave({
         ...formData,
+        genre: finalGenres.length > 0 ? finalGenres.join(", ") : null,
         image_url: finalImageUrl,
         year_completed: yearCompleted
       });
@@ -275,598 +406,445 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
     });
   };
 
+  // Genres are typed as chips: a comma or Enter turns the text into a chip,
+  // picking a suggestion adds it straight away, and Backspace in an empty box
+  // takes the last one back off.
+  const commitGenreDraft = () => {
+    if (!genreDraft.trim()) return;
+    setGenres(mergeGenres(genres, genreDraft));
+    setGenreDraft("");
+  };
+
+  const handleGenreChange = (value: string) => {
+    if (value.includes(",")) {
+      const cut = value.lastIndexOf(",");
+      setGenres(mergeGenres(genres, value.slice(0, cut)));
+      setGenreDraft(value.slice(cut + 1).trimStart());
+    } else {
+      setGenreDraft(value);
+    }
+  };
+
+  const handleGenreKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && genreDraft.trim()) {
+      // Only swallow Enter when there is a chip to make; on an empty box it
+      // submits the form as usual.
+      event.preventDefault();
+      commitGenreDraft();
+    } else if (event.key === "Backspace" && genreDraft === "" && genres.length > 0) {
+      event.preventDefault();
+      setGenres(genres.slice(0, -1));
+    }
+  };
+
   const coverFraming = useMemo(() => parseCoverFraming(formData.cover_framing), [formData.cover_framing]);
   const previewSizing = framedCoverSizing(coverFraming, "300px");
 
   if (!isOpen) return null;
 
-const typeOption = getVisibleEntryTypeOptions().find(o => o.value === formData.entry_type);
+  const entryType = formData.entry_type ?? "Movie";
+  const typeOptions = getVisibleEntryTypeOptions();
+  const typeHex = getTypeAccentHex(entryType);
+  const TypeIcon = getEntryTypeIcon(entryType);
   const coverSearchAvailability = getCoverSearchAvailability(formData.entry_type);
+  const canSearchCovers = coverSearchAvailability === "ready" || coverSearchAvailability === "needs-key";
+  const hasCover = Boolean(previewImage || formData.image_url);
+  const isGame = entryType === "Game";
+  const isAdultVisualNovel = entryType === "Adult Visual Novel";
+  const canSave = Boolean(formData.name?.trim()) && !isSaving;
+  const today = getLocalTodayDate();
+  const yesterday = getLocalDateDaysAgo(1);
 
-  const scoreColor = (score: number) => {
-    if (score >= 9) return "text-emerald-400";
-    if (score >= 7) return "text-blue-400";
-    if (score >= 5) return "text-yellow-400";
-    return "text-red-400";
-  };
+  const textFields: TextFieldSpec[] = [];
+  if (isGame) {
+    textFields.push(
+      { key: "platform", label: "Platform", placeholder: "PC, PS5, Switch…", suggestions: suggestions.platforms },
+      { key: "franchise", label: "Franchise", placeholder: "Zelda, Mario, Final Fantasy…", suggestions: suggestions.franchises },
+    );
+  } else if (entryType === "Book") {
+    textFields.push({ key: "author", label: "Author", placeholder: "Author name…", suggestions: suggestions.authors });
+  } else if (entryType === "Album") {
+    textFields.push({ key: "artist", label: "Artist", placeholder: "Artist name…", suggestions: suggestions.artists });
+  } else if (["Show", "K-Drama", "Anime"].includes(entryType)) {
+    textFields.push({ key: "series", label: "Series", placeholder: "Breaking Bad, Stranger Things, One Piece…", suggestions: suggestions.series });
+  } else if (entryType === "JAV") {
+    textFields.push(
+      { key: "director", label: "Studio", placeholder: "Studio name…", suggestions: suggestions.directors },
+      { key: "actress", label: "Actress", placeholder: "Actress name…", suggestions: suggestions.actresses, multiValue: true },
+    );
+  } else if (isAdultVisualNovel) {
+    textFields.push({ key: "update_version", label: "Version / Update", placeholder: "v1.0, Update 5…" });
+  }
+
+  const flags: FlagSpec[] = [
+    { key: "is_rewatch", label: getReplayTerm(entryType).label, Icon: RotateCcw, color: "#fbbf24" },
+    { key: "own_local_copy", label: "Local copy", Icon: Check, color: "#34d399" },
+    { key: "has_subtitles", label: "Subtitles", Icon: Captions, color: "#fb923c" },
+  ];
+  if (isGame) {
+    flags.push(
+      { key: "is_platinum", label: "Platinum", Icon: Trophy, color: "#67e8f9", platinum: true },
+      { key: "is_early_access", label: "Early Access", Icon: Clock, color: "#a78bfa" },
+      { key: "is_expansion", label: "Expansion / DLC", Icon: Puzzle, color: "#38bdf8" },
+    );
+  }
+  if (isAdultVisualNovel) {
+    flags.push({ key: "is_completed", label: "Completed", Icon: CircleCheck, color: "#34d399" });
+  }
+
+  const genreSuggestions = suggestions.genres.filter(
+    (genre) => !genres.some((chosen) => chosen.toLowerCase() === genre.toLowerCase()),
+  );
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div
-        ref={modalRef}
-        className="bg-gradient-to-br from-[#1a1a1a] to-[#141414] border border-white/10 w-full max-w-5xl rounded-3xl shadow-2xl shadow-primary/10 overflow-hidden max-h-[90vh] flex flex-row"
-      >
-        {/* LEFT COLUMN — Cover + Summary */}
-        <div className="w-[300px] min-w-[260px] flex-shrink-0 border-r border-white/5 bg-gradient-to-b from-white/[0.03] to-transparent flex flex-col overflow-hidden">
-          <div className="p-5 border-b border-white/5 flex items-center justify-between">
-            <h3 className="text-lg font-bold text-white">
-              {initialData?.id ? "Edit Entry" : "Add New Entry"}
-            </h3>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-5 space-y-5 custom-scrollbar">
-            <div
-              onClick={handleImagePick}
-              className="group relative w-full aspect-[2/3] bg-white/5 border border-dashed border-white/20 rounded-xl overflow-hidden cursor-pointer hover:border-primary/50 transition-all"
-            >
-              {previewImage || formData.image_url ? (
-                <>
-                  {previewImage ? (
-                    <img src={previewImage} className="w-full h-full object-cover" style={coverFramingStyle(coverFraming)} alt="Preview" />
-                  ) : (
-                    <CoverImage
-                      path={formData.image_url}
-                      alt="Preview"
-                      variant={previewSizing.variant}
-                      priority="high"
-                      sizes={previewSizing.sizes}
-                      containerClassName="h-full w-full"
-                      imageClassName="h-full w-full object-cover"
-                      imageStyle={coverFramingStyle(coverFraming)}
+    <div className="bf-overlay fixed inset-0 z-50 overflow-auto bg-black/70 backdrop-blur-md">
+      <div className="flex min-h-full items-center justify-center p-6">
+        <div
+          ref={modalRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEditing ? `Edit ${initialData?.name ?? "entry"}` : "Add Entry"}
+          tabIndex={-1}
+          className="ef-modal"
+        >
+          <form onSubmit={handleSubmit} className="ef-sheet">
+            {/* Left page: what the entry is */}
+            <div className="ef-page">
+              <div className="ef-typebar">
+                <div ref={typeBarRef} role="radiogroup" aria-label="Type" className="ef-typebar-track">
+                  {typeMarker && (
+                    <span
+                      aria-hidden
+                      className={cn("ef-type-marker", markerReady && "is-ready")}
+                      style={{ left: typeMarker.left, width: typeMarker.width, "--ef-type": typeHex } as CSSProperties}
                     />
                   )}
-                  <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-white">
-                    <Upload size={24} />
-                    <span className="text-xs font-medium">Change Image</span>
-                  </div>
-                </>
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center text-gray-500 group-hover:text-primary transition-colors">
-                  <Upload size={32} className="mb-2" />
-                  <span className="text-xs font-medium">Click to upload</span>
-                  <span className="text-[10px] mt-0.5">PNG, JPG, WebP</span>
-                </div>
-              )}
-            </div>
-
-            {(coverSearchAvailability === "ready" || coverSearchAvailability === "needs-key") && (
-              <button
-                type="button"
-                onClick={() => setIsCoverSearchOpen(true)}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary/10 border border-primary/25 text-primary text-sm font-medium hover:bg-primary/20 transition-all"
-              >
-                <Search size={14} />
-                <span>Search Cover Art</span>
-              </button>
-            )}
-
-            {(previewImage || formData.image_url) && (
-              <button
-                type="button"
-                onClick={() => setIsFramingOpen(true)}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-gray-200 text-sm font-medium hover:bg-white/10 hover:text-white transition-all"
-              >
-                <Crop size={14} />
-                <span>Adjust Framing</span>
-              </button>
-            )}
-
-            <div className="space-y-3">
-              <div>
-                <p className="text-white font-semibold text-sm line-clamp-2 leading-snug">
-                  {formData.name || "Untitled"}
-                </p>
-                {formData.entry_type && (
-                  <div className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-primary/15 text-primary text-xs font-medium border border-primary/20">
-                    {typeOption?.icon}
-                    <span>{formData.entry_type}</span>
-                  </div>
-                )}
-              </div>
-
-              {formData.review_score !== null && formData.review_score !== undefined && (
-                <div className="flex items-center gap-1.5">
-                  <Star size={14} className={cn("fill-current", scoreColor(formData.review_score))} />
-                  <span className={cn("text-sm font-bold", scoreColor(formData.review_score))}>
-                    {formData.review_score}
-                  </span>
-                  <span className="text-xs text-gray-500">/10</span>
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-1.5">
-                {formData.is_rewatch === 1 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/25 font-medium">{getReplayTerm(formData.entry_type).label}</span>
-                )}
-                {formData.own_local_copy === 1 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 font-medium">Own Copy</span>
-                )}
-                {formData.has_subtitles === 1 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-400 border border-orange-500/25 font-medium">Subtitles</span>
-                )}
-                {formData.is_platinum === 1 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 font-medium">Platinum</span>
-                )}
-                {formData.is_early_access === 1 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-400 border border-violet-500/25 font-medium">Early Access</span>
-                )}
-                {formData.is_expansion === 1 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/25 font-medium">Expansion</span>
-                )}
-                {formData.is_completed === 1 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 font-medium">Completed</span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT COLUMN — Form Fields */}
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="flex items-center justify-end px-5 py-4 border-b border-white/5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 hover:bg-white/10 rounded-xl transition-colors text-gray-400 hover:text-white"
-            >
-              <X size={20} />
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
-            <div className="flex-1 overflow-y-auto p-6 custom-scrollbar space-y-5">
-              {/* Title */}
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                  <Tag size={14} className="text-primary" />
-                  Title
-                </label>
-                <input
-                  required
-                  type="text"
-                  value={formData.name || ""}
-                  onChange={e => updateField("name", e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-gray-500 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                  placeholder="Enter title..."
-                />
-              </div>
-
-              {/* Type */}
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-300">Type</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {getVisibleEntryTypeOptions().map(type => (
-                    <button
-                      key={type.value}
-                      type="button"
-                      onClick={() => updateField("entry_type", type.value)}
-                      className={cn(
-                        "flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-all border",
-                        formData.entry_type === type.value
-                          ? "bg-primary/20 border-primary text-primary shadow-lg shadow-primary/10"
-                          : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10 hover:text-white"
-                      )}
-                    >
-                      {type.icon}
-                      <span className="truncate">{type.value}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Date + Score side by side */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                    <CalIcon size={14} className="text-primary" />
-                    Completion Date
-                  </label>
-                  <input
-                    type="date"
-                    value={formData.completion_date || ""}
-                    onChange={e => updateField("completion_date", e.target.value)}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                    <Star size={14} className="text-primary" />
-                    Rating
-                  </label>
-                  <div className="flex gap-1">
-                    {[...Array(11)].map((_, i) => (
+                  {typeOptions.map(({ value }) => {
+                    const Icon = getEntryTypeIcon(value);
+                    const selected = entryType === value;
+                    return (
                       <button
-                        key={i}
+                        key={value}
                         type="button"
-                        onClick={() => updateField("review_score", formData.review_score === i ? null : i)}
-                        className={cn(
-                          "flex-1 py-2 rounded-lg text-xs font-bold transition-all",
-                          formData.review_score === i
-                            ? i >= 9 ? "bg-emerald-500 text-white shadow-lg shadow-emerald-500/30"
-                              : i >= 7 ? "bg-blue-500 text-white shadow-lg shadow-blue-500/30"
-                                : i >= 5 ? "bg-yellow-500 text-white shadow-lg shadow-yellow-500/30"
-                                  : "bg-red-500 text-white shadow-lg shadow-red-500/30"
-                            : "bg-white/5 text-gray-500 hover:bg-white/10 hover:text-white"
-                        )}
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => updateField("entry_type", value)}
+                        className={cn("ef-type", selected && "is-on", value === "Adult Visual Novel" && "can-wrap")}
+                        style={{ "--ef-type": getTypeAccentHex(value) } as CSSProperties}
                       >
-                        {i}
+                        <Icon size={17} className="shrink-0" />
+                        <span>{value}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="ef-body">
+                {/* Cover */}
+                <div className="min-w-0">
+                  {hasCover ? (
+                    <>
+                      <div className="ef-cover" style={{ "--ef-glow": palette?.accent ?? FALLBACK_GLOW } as CSSProperties}>
+                        {previewImage ? (
+                          <img src={previewImage} className="h-full w-full object-cover" style={coverFramingStyle(coverFraming)} alt="Cover" />
+                        ) : (
+                          <CoverImage
+                            path={formData.image_url}
+                            alt="Cover"
+                            variant={previewSizing.variant}
+                            priority="high"
+                            sizes={previewSizing.sizes}
+                            containerClassName="h-full w-full"
+                            imageClassName="h-full w-full object-cover"
+                            imageStyle={coverFramingStyle(coverFraming)}
+                          />
+                        )}
+                      </div>
+                      <div className={cn("ef-cover-tools", canSearchCovers && "has-search")}>
+                        {canSearchCovers && (
+                          <button type="button" className="ef-tool ef-tool-primary" onClick={() => setIsCoverSearchOpen(true)}>
+                            <Search size={13} strokeWidth={2.4} />
+                            Search
+                          </button>
+                        )}
+                        <button type="button" className="ef-tool" onClick={handleImagePick}>
+                          <Upload size={13} strokeWidth={2.4} />
+                          Replace
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Adjust framing"
+                          className="ef-tool"
+                          onClick={() => setIsFramingOpen(true)}
+                          {...bindTooltip("Adjust framing", { variant: "label" })}
+                        >
+                          <Crop size={14} strokeWidth={2.4} />
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="ef-slot" style={{ "--ef-type": typeHex } as CSSProperties}>
+                      <div className="flex flex-1 flex-col items-center justify-center gap-4">
+                        <TypeIcon size={56} strokeWidth={1.5} className="ef-slot-icon" />
+                        <span className="line-clamp-4 max-w-[230px] text-center text-[17px] font-bold leading-[23px] text-white/75">
+                          {formData.name?.trim() || entryType}
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-1.5">
+                        {canSearchCovers && (
+                          <button type="button" className="bf-slot-btn bf-slot-btn-primary" onClick={() => setIsCoverSearchOpen(true)}>
+                            <Search size={13} strokeWidth={2.4} />
+                            Search cover art
+                          </button>
+                        )}
+                        <button type="button" className="bf-slot-btn" onClick={handleImagePick}>
+                          <Upload size={13} strokeWidth={2.4} />
+                          Choose a file
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Title, the type's own fields, every flag, genres */}
+                <div className="ef-fields">
+                  <label className="block">
+                    <span className="sr-only">Title</span>
+                    <textarea
+                      ref={titleRef}
+                      required
+                      rows={1}
+                      autoFocus={!isEditing}
+                      value={formData.name || ""}
+                      onChange={e => updateField("name", e.target.value.replace(/[\r\n]+/g, " "))}
+                      onKeyDown={e => {
+                        // A title is one line: Enter saves, as it would in a plain text box.
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.currentTarget.form?.requestSubmit();
+                        }
+                      }}
+                      placeholder="Title"
+                      className="ef-title"
+                    />
+                  </label>
+
+                  {textFields.length > 0 && (
+                    <div className={cn("ef-field-grid", textFields.length > 1 && "is-pair")}>
+                      {textFields.map((field) => (
+                        <label key={field.key} className="block min-w-0">
+                          <span className="ef-label">{field.label}</span>
+                          {field.suggestions ? (
+                            <AutocompleteInput
+                              value={(formData[field.key] as string | null | undefined) || ""}
+                              onChange={v => updateField(field.key, v)}
+                              suggestions={field.suggestions}
+                              multiValue={field.multiValue}
+                              placeholder={field.placeholder}
+                              className="ef-input"
+                            />
+                          ) : (
+                            <input
+                              type="text"
+                              value={(formData[field.key] as string | null | undefined) || ""}
+                              onChange={e => updateField(field.key, e.target.value)}
+                              placeholder={field.placeholder}
+                              className="ef-input"
+                            />
+                          )}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  <div role="group" aria-label="Flags" className="ef-flags">
+                    {flags.map(({ key, label, Icon, color, platinum }) => {
+                      const on = formData[key] === 1;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          role="switch"
+                          aria-checked={on}
+                          onClick={() => updateField(key, on ? 0 : 1)}
+                          className={cn("ef-flag", on && "is-on", platinum && "is-platinum")}
+                          style={{ "--ef-flag": color } as CSSProperties}
+                        >
+                          <Icon size={15} className="shrink-0" />
+                          <span className="ef-flag-label">{label}</span>
+                          <span className="ef-flag-dot">{on && <Check size={10} strokeWidth={3.6} />}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isGame && formData.is_early_access === 1 && (
+                    <label className="ef-reveal block">
+                      <span className="ef-label ef-label-early">Version / Build / Date</span>
+                      <input
+                        type="text"
+                        value={formData.early_access_version || ""}
+                        onChange={e => updateField("early_access_version", e.target.value)}
+                        placeholder="v0.9.2, Build 1423, Jan 2026…"
+                        className="ef-input ef-input-early"
+                      />
+                    </label>
+                  )}
+
+                  {isGame && formData.is_expansion === 1 && (
+                    <div className="ef-reveal">
+                      <span className="ef-label ef-label-dlc">Base game</span>
+                      {formData.parent_entry_id != null ? (
+                        <div className="ef-parent">
+                          {parentImage && (
+                            <CoverImage
+                              path={parentImage}
+                              alt=""
+                              variant="small"
+                              sizes="24px"
+                              containerClassName="h-9 w-6 shrink-0 overflow-hidden rounded"
+                              imageClassName="h-full w-full object-cover"
+                            />
+                          )}
+                          <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-sky-100">
+                            {formData.parent_name ?? "—"}
+                          </span>
+                          <button type="button" className="ef-parent-change" onClick={() => setIsParentPickerOpen(true)}>
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Unlink base game"
+                            className="ef-parent-unlink"
+                            onClick={() => {
+                              updateField("parent_entry_id", null);
+                              setParentImage(null);
+                            }}
+                          >
+                            <X size={13} strokeWidth={2.4} />
+                          </button>
+                        </div>
+                      ) : (
+                        <button type="button" className="ef-parent-pick" onClick={() => setIsParentPickerOpen(true)}>
+                          Pick a base game…
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <span className="ef-label mt-4" id="ef-genres-label">Genres</span>
+                  <div className="ef-genres" onClick={(event) => event.currentTarget.querySelector("input")?.focus()}>
+                    {genres.map((genre) => (
+                      <span key={genre} className="bf-chip">
+                        {genre}
+                        <button type="button" aria-label={`Remove ${genre}`} onClick={() => setGenres(genres.filter((value) => value !== genre))}>
+                          <X size={11} strokeWidth={2.8} />
+                        </button>
+                      </span>
+                    ))}
+                    <div className="ef-genre-entry">
+                      <AutocompleteInput
+                        value={genreDraft}
+                        onChange={handleGenreChange}
+                        onSelect={(genre) => {
+                          setGenres(mergeGenres(genres, genre));
+                          setGenreDraft("");
+                        }}
+                        onKeyDown={handleGenreKeyDown}
+                        onBlur={commitGenreDraft}
+                        suggestions={genreSuggestions}
+                        placeholder={genres.length > 0 ? "Add a genre" : "Action, Sci-Fi, Drama…"}
+                        ariaLabel="Genres"
+                        className="ef-genre-field"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right page: the log of it */}
+            <div className="ef-page ef-page-log">
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <span className="ef-label">Completion date</span>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    {/* The long date is what shows; the native picker sits invisibly over it. */}
+                    <label className="ef-date">
+                      <span className={cn(!formData.completion_date && "text-white/40")}>
+                        {formData.completion_date ? formatDate(formData.completion_date) : "No date"}
+                      </span>
+                      <Calendar size={16} strokeWidth={2.2} className="shrink-0 text-[#8e8e93]" />
+                      <input
+                        type="date"
+                        aria-label="Completion date"
+                        value={formData.completion_date || ""}
+                        onChange={e => updateField("completion_date", e.target.value)}
+                        onClick={e => {
+                          try {
+                            e.currentTarget.showPicker();
+                          } catch {
+                            /* the picker opens on its own where showPicker isn't available */
+                          }
+                        }}
+                        className="ef-date-input"
+                      />
+                    </label>
+                    {[
+                      { label: "Today", date: today },
+                      { label: "Yesterday", date: yesterday },
+                    ].map(({ label, date }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={formData.completion_date === date}
+                        className={cn("ef-quick", formData.completion_date === date && "is-on")}
+                        onClick={() => updateField("completion_date", date)}
+                      >
+                        {label}
                       </button>
                     ))}
                   </div>
                 </div>
-              </div>
-
-              {/* Type-specific fields */}
-              {formData.entry_type === "Game" && (
-                <div className="space-y-4 animate-in fade-in duration-300">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                      <Gamepad size={14} className="text-purple-400" />
-                      Platform
-                    </label>
-                    <AutocompleteInput
-                      value={formData.platform || ""}
-                      onChange={v => updateField("platform", v)}
-                      suggestions={suggestions.platforms}
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                      placeholder="PC, PS5, Switch..."
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                      <Sparkles size={14} className="text-indigo-400" />
-                      Franchise
-                    </label>
-                    <AutocompleteInput
-                      value={formData.franchise || ""}
-                      onChange={v => updateField("franchise", v)}
-                      suggestions={suggestions.franchises}
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                      placeholder="Zelda, Mario, Final Fantasy..."
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                      <Trophy size={14} className="text-amber-400" />
-                      Completion Badge
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => updateField("is_platinum", formData.is_platinum === 1 ? 0 : 1)}
-                      className={cn(
-                        "w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-medium transition-all border",
-                        formData.is_platinum === 1
-                          ? "bg-gradient-to-r from-amber-500/25 to-cyan-500/25 border-amber-400/80 text-amber-300 shadow-lg shadow-amber-500/20"
-                          : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10 hover:text-white"
-                      )}
-                    >
-                      <Trophy size={16} />
-                      <span>{formData.is_platinum === 1 ? "Platinum / 100% Complete" : "Mark as Platinum / 100%"}</span>
-                    </button>
-                    <p className="text-xs text-gray-500">Use this for games you fully completed (Platinum / 100%).</p>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                      <Clock size={14} className="text-violet-400" />
-                      Early Access
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => updateField("is_early_access", formData.is_early_access === 1 ? 0 : 1)}
-                      className={cn(
-                        "w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-medium transition-all border",
-                        formData.is_early_access === 1
-                          ? "bg-violet-500/20 border-violet-500 text-violet-400 shadow-lg shadow-violet-500/20"
-                          : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10 hover:text-white"
-                      )}
-                    >
-                      <Clock size={16} />
-                      <span>{formData.is_early_access === 1 ? "Early Access" : "Mark as Early Access"}</span>
-                    </button>
-                    <p className="text-xs text-gray-500">Use this for games that are still in development or early access.</p>
-                    {formData.is_early_access === 1 && (
-                      <div className="animate-in fade-in slide-in-from-top-2 duration-200">
-                        <label className="text-xs font-medium text-gray-400 mb-1.5 block">Version / Build / Date</label>
-                        <input
-                          type="text"
-                          value={formData.early_access_version || ""}
-                          onChange={e => updateField("early_access_version", e.target.value)}
-                          className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-gray-500 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none transition-all"
-                          placeholder="e.g. v0.9.2, Build 1423, Jan 2026..."
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                      <Puzzle size={14} className="text-sky-400" />
-                      Expansion / DLC
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => updateField("is_expansion", formData.is_expansion === 1 ? 0 : 1)}
-                      className={cn(
-                        "w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-medium transition-all border",
-                        formData.is_expansion === 1
-                          ? "bg-sky-500/20 border-sky-500 text-sky-400 shadow-lg shadow-sky-500/20"
-                          : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10 hover:text-white"
-                      )}
-                    >
-                      <Puzzle size={16} />
-                      <span>{formData.is_expansion === 1 ? "Expansion / DLC" : "Mark as Expansion / DLC"}</span>
-                    </button>
-                    <p className="text-xs text-gray-500">Use this for downloadable content that needs the base game (e.g. story add-ons).</p>
-                    {formData.is_expansion === 1 && (
-                      <div className="animate-in fade-in slide-in-from-top-2 duration-200 space-y-2">
-                        <label className="text-xs font-medium text-gray-400 block">Link to Base Game</label>
-                        {formData.parent_entry_id != null ? (
-                          <div className="flex items-center justify-between gap-2 pl-3 pr-2 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/25">
-                            <span className="text-sm text-sky-300 truncate">{formData.parent_name ?? "—"}</span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => setIsParentPickerOpen(true)}
-                                className="text-xs text-sky-400 hover:text-sky-300 px-2 py-1 rounded-lg hover:bg-sky-500/10 transition-colors font-medium"
-                              >
-                                Change
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => updateField("parent_entry_id", null)}
-                                className="p-1 rounded-lg text-gray-500 hover:bg-white/10 hover:text-white transition-colors"
-                              >
-                                <X size={14} />
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setIsParentPickerOpen(true)}
-                            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-dashed border-white/20 text-gray-400 hover:bg-sky-500/5 hover:text-sky-300 hover:border-sky-500/40 transition-all text-sm font-medium"
-                          >
-                            Pick a base game…
-                          </button>
-                        )}
-                        <p className="text-[11px] text-gray-600">Only base games are offered — an expansion cannot itself be a parent.</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {formData.entry_type === "Book" && (
-                <div className="space-y-2 animate-in fade-in duration-300">
-                  <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                    <Book size={14} className="text-amber-400" />
-                    Author
-                  </label>
-                  <AutocompleteInput
-                    value={formData.author || ""}
-                    onChange={v => updateField("author", v)}
-                    suggestions={suggestions.authors}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                    placeholder="Author name..."
-                  />
-                </div>
-              )}
-
-              {["Show", "K-Drama", "Anime"].includes(formData.entry_type || "") && (
-                <div className="space-y-2 animate-in fade-in duration-300">
-                  <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                    <Sparkles size={14} className="text-teal-400" />
-                    Series
-                  </label>
-                  <AutocompleteInput
-                    value={formData.series || ""}
-                    onChange={v => updateField("series", v)}
-                    suggestions={suggestions.series}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                    placeholder="Breaking Bad, Stranger Things, One Piece..."
-                  />
-                </div>
-              )}
-
-              {formData.entry_type === "Album" && (
-                <div className="space-y-2 animate-in fade-in duration-300">
-                  <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                    <Music size={14} className="text-emerald-400" />
-                    Artist
-                  </label>
-                  <AutocompleteInput
-                    value={formData.artist || ""}
-                    onChange={v => updateField("artist", v)}
-                    suggestions={suggestions.artists}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                    placeholder="Artist name..."
-                  />
-                </div>
-              )}
-
-              {formData.entry_type === "JAV" && (
-                <div className="space-y-4 animate-in fade-in duration-300">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300">Studio</label>
-                    <AutocompleteInput
-                      value={formData.director || ""}
-                      onChange={v => updateField("director", v)}
-                      suggestions={suggestions.directors}
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                      placeholder="Studio name..."
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300">Actress</label>
-                    <AutocompleteInput
-                      value={formData.actress || ""}
-                      onChange={v => updateField("actress", v)}
-                      suggestions={suggestions.actresses}
-                      multiValue
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                      placeholder="Actress name..."
-                    />
-                  </div>
-                </div>
-              )}
-
-              {formData.entry_type === "Adult Visual Novel" && (
-                <div className="space-y-4 animate-in fade-in duration-300">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300">Version / Update</label>
-                    <input
-                      type="text"
-                      value={formData.update_version || ""}
-                      onChange={e => updateField("update_version", e.target.value)}
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                      placeholder="v1.0, Update 5..."
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                      <Check size={14} className="text-emerald-400" />
-                      Completion Status
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => updateField("is_completed", formData.is_completed === 1 ? 0 : 1)}
-                      className={cn(
-                        "w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-medium transition-all border",
-                        formData.is_completed === 1
-                          ? "bg-gradient-to-r from-emerald-500/25 to-teal-500/25 border-emerald-400/80 text-emerald-300 shadow-lg shadow-emerald-500/20"
-                          : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10 hover:text-white"
-                      )}
-                    >
-                      <Check size={16} />
-                      <span>{formData.is_completed === 1 ? "Completed" : "Mark as Completed"}</span>
-                    </button>
-                    <p className="text-xs text-gray-500">Signifies the visual novel is fully complete and not a work in progress.</p>
-                  </div>
-                </div>
-              )}
-
-              {/* Genre */}
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                  <Tag size={14} className="text-primary" />
-                  Genre
-                </label>
-                <AutocompleteInput
-                  value={formData.genre || ""}
-                  onChange={v => updateField("genre", v)}
-                  suggestions={suggestions.genres}
-                  multiValue
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                  placeholder="Action, Sci-Fi, Drama..."
-                />
-                <p className="text-xs text-gray-500">Separate multiple genres with commas</p>
-              </div>
-
-              {/* Description */}
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                  <FileText size={14} className="text-primary" />
-                  Description
-                </label>
-                <textarea
-                  value={formData.description || ""}
-                  onChange={e => updateField("description", e.target.value)}
-                  rows={3}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-gray-500 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all resize-none"
-                  placeholder="Summary or details about this entry..."
-                />
-              </div>
-
-              {/* Notes */}
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-300 flex items-center gap-2">
-                  <StickyNote size={14} className="text-amber-400" />
-                  Notes
-                </label>
-                <textarea
-                  value={formData.notes || ""}
-                  onChange={e => updateField("notes", e.target.value)}
-                  rows={3}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-gray-500 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 outline-none transition-all resize-none"
-                  placeholder="Your personal thoughts or notes..."
-                />
-              </div>
-
-              {/* Global Toggles */}
-              <div className="grid grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => updateField("is_rewatch", formData.is_rewatch === 1 ? 0 : 1)}
-                  className={cn(
-                    "flex items-center justify-center gap-2 px-3 py-3 rounded-xl font-medium transition-all border",
-                    formData.is_rewatch === 1
-                      ? "bg-amber-500/20 border-amber-500 text-amber-400"
-                      : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10"
-                  )}
-                >
-                  <RotateCcw size={16} />
-                  <span>{getReplayTerm(formData.entry_type).label}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateField("own_local_copy", formData.own_local_copy === 1 ? 0 : 1)}
-                  className={cn(
-                    "flex items-center justify-center gap-2 px-3 py-3 rounded-xl font-medium transition-all border",
-                    formData.own_local_copy === 1
-                      ? "bg-emerald-500/20 border-emerald-500 text-emerald-400"
-                      : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10"
-                  )}
-                >
-                  <Save size={16} />
-                  <span>Own Copy</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateField("has_subtitles", formData.has_subtitles === 1 ? 0 : 1)}
-                  className={cn(
-                    "flex items-center justify-center gap-2 px-3 py-3 rounded-xl font-medium transition-all border",
-                    formData.has_subtitles === 1
-                      ? "bg-orange-500/20 border-orange-500 text-orange-400"
-                      : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10"
-                  )}
-                >
-                  <Captions size={16} />
-                  <span>Subtitles</span>
+                <button type="button" onClick={onClose} aria-label="Close" className="bf-close shrink-0">
+                  <X size={15} strokeWidth={2.4} />
                 </button>
               </div>
-            </div>
 
-            {/* Footer Actions */}
-            <div className="p-4 border-t border-white/5 bg-black/20 flex justify-end gap-3 flex-shrink-0">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-5 py-2.5 rounded-xl font-medium text-gray-400 hover:bg-white/5 hover:text-white transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving || !formData.name}
-                className={cn(
-                  "px-6 py-2.5 rounded-xl font-bold bg-gradient-to-r from-primary to-purple-500 text-white shadow-lg shadow-primary/25 flex items-center gap-2 transition-all",
-                  (isSaving || !formData.name) ? "opacity-50 cursor-not-allowed" : "hover:shadow-xl hover:shadow-primary/30 hover:scale-[1.02]"
-                )}
-              >
-                <Save size={18} />
-                {isSaving ? "Saving..." : "Save Entry"}
-              </button>
+              <div className="ef-dial">
+                <RatingDial value={formData.review_score ?? null} onChange={value => updateField("review_score", value)} />
+              </div>
+
+              <div className="ef-words">
+                <label className="ef-word">
+                  <span className="ef-label">Description</span>
+                  <textarea
+                    value={formData.description || ""}
+                    onChange={e => updateField("description", e.target.value)}
+                    placeholder="Summary or details about this entry…"
+                    className="ef-text"
+                  />
+                </label>
+                <label className="ef-word">
+                  <span className="ef-label">Notes</span>
+                  <textarea
+                    value={formData.notes || ""}
+                    onChange={e => updateField("notes", e.target.value)}
+                    placeholder="Your personal thoughts or notes…"
+                    className="ef-text"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" onClick={onClose} className="bf-ghost">
+                  Cancel
+                </button>
+                <button type="submit" disabled={!canSave} className="bf-submit">
+                  {isSaving ? "Saving…" : isEditing ? "Save" : "Add Entry"}
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -876,14 +854,14 @@ const typeOption = getVisibleEntryTypeOptions().find(o => o.value === formData.e
       <CoverSearchModal
         isOpen={isCoverSearchOpen}
         onClose={() => setIsCoverSearchOpen(false)}
-        entryType={formData.entry_type ?? "Movie"}
+        entryType={entryType}
         initialQuery={formData.name ?? ""}
         onStaged={handleCoverStaged}
       />
 
       {/* Framing is saved with the entry, so a freshly picked cover can be
           framed before it is committed. */}
-      {isFramingOpen && (previewImage || formData.image_url) && (
+      {isFramingOpen && hasCover && (
         <CoverFramingDialog
           name={formData.name || "Untitled"}
           path={formData.image_url}
@@ -908,8 +886,14 @@ const typeOption = getVisibleEntryTypeOptions().find(o => o.value === formData.e
         entryFilter={(entry) => entry.entry_type === "Game" && entry.is_expansion !== 1}
         onSelect={(mediaId) => {
           dbService.getEntryById(mediaId)
-            .then((parent) => setFormData(prev => ({ ...prev, parent_entry_id: mediaId, parent_name: parent?.name ?? null })))
-            .catch(() => setFormData(prev => ({ ...prev, parent_entry_id: mediaId, parent_name: null })));
+            .then((parent) => {
+              setParentImage(parent?.image_url ?? null);
+              setFormData(prev => ({ ...prev, parent_entry_id: mediaId, parent_name: parent?.name ?? null }));
+            })
+            .catch(() => {
+              setParentImage(null);
+              setFormData(prev => ({ ...prev, parent_entry_id: mediaId, parent_name: null }));
+            });
           setIsParentPickerOpen(false);
         }}
       />

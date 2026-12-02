@@ -7,6 +7,7 @@ import {
   getEntryTypeIcon,
   getTypeAccentHex,
   getVisibleEntryTypeOptions,
+  mergeGenres,
   parseGenres,
 } from "../lib/media-config";
 import { useEscapeToClose } from "../lib/useEscapeToClose";
@@ -34,15 +35,6 @@ interface BacklogFormProps {
 
 /** Glow behind a cover with no palette (a freshly picked file, or no palette yet). */
 const FALLBACK_GLOW = "rgba(255, 255, 255, 0.28)";
-
-/** Adds comma-separated genres to a list, skipping blanks and repeats. */
-const mergeGenres = (current: string[], text: string): string[] => {
-  const next = [...current];
-  for (const genre of parseGenres(text)) {
-    if (!next.some((existing) => existing.toLowerCase() === genre.toLowerCase())) next.push(genre);
-  }
-  return next;
-};
 
 // Add or edit a backlog item. The cover leads: a poster-sized slot on the
 // left shows the art (or the type and title until there is some), and the

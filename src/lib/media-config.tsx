@@ -211,6 +211,15 @@ export const parseGenres = (genre: string | null): string[] => {
   return genre.split(",").map((value) => value.trim()).filter((value) => value.length > 0);
 };
 
+/** Adds comma-separated genres to a list, skipping blanks and case-insensitive repeats. */
+export const mergeGenres = (current: string[], text: string): string[] => {
+  const next = [...current];
+  for (const genre of parseGenres(text)) {
+    if (!next.some((existing) => existing.toLowerCase() === genre.toLowerCase())) next.push(genre);
+  }
+  return next;
+};
+
 export type FilterPresetKey = "gaming" | "media" | "adult";
 export type ActiveFilterPresetKey = FilterPresetKey | null;
 

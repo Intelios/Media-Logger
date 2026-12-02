@@ -13,6 +13,13 @@ interface AutocompleteInputProps {
   autoFocus?: boolean;
   maxLength?: number;
   ariaLabel?: string;
+  /** Called with a picked suggestion instead of onChange (single-value only),
+   *  for fields that turn a pick into something else, like a chip. */
+  onSelect?: (suggestion: string) => void;
+  /** Keys the suggestion list didn't handle (it handles arrows, Enter on a
+   *  highlighted suggestion, and Escape while open). */
+  onKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void;
+  onBlur?: () => void;
 }
 
 export function AutocompleteInput({
@@ -26,6 +33,9 @@ export function AutocompleteInput({
   autoFocus,
   maxLength,
   ariaLabel,
+  onSelect,
+  onKeyDown,
+  onBlur,
 }: AutocompleteInputProps) {
   const [isFocused, setIsFocused] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(-1);
@@ -104,6 +114,8 @@ export function AutocompleteInput({
       const parts = value.split(",");
       parts[parts.length - 1] = (parts.length > 1 ? " " : "") + suggestion;
       onChange(parts.join(",") + ", ");
+    } else if (onSelect) {
+      onSelect(suggestion);
     } else {
       onChange(suggestion);
     }
@@ -111,8 +123,11 @@ export function AutocompleteInput({
     inputRef.current?.focus();
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (!isOpen) return;
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isOpen) {
+      onKeyDown?.(e);
+      return;
+    }
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -128,6 +143,8 @@ export function AutocompleteInput({
       // "cancel" (propagation is untouched, so modal Escape still works).
       e.preventDefault();
       setIsFocused(false);
+    } else {
+      onKeyDown?.(e);
     }
   };
 
@@ -157,6 +174,7 @@ export function AutocompleteInput({
         value={value}
         onChange={e => onChange(e.target.value)}
         onFocus={() => setIsFocused(true)}
+        onBlur={onBlur}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
         className={className}

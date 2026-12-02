@@ -3,11 +3,15 @@
 // it produces an Invalid Date that would otherwise stringify into the UI).
 
 // YYYY-MM-DD for date inputs, using the user's local calendar day.
-export const getLocalTodayDate = (): string => {
-  const today = new Date();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  return `${today.getFullYear()}-${month}-${day}`;
+export const getLocalTodayDate = (): string => getLocalDateDaysAgo(0);
+
+// YYYY-MM-DD for a local calendar day some days before today (0 = today).
+export const getLocalDateDaysAgo = (days: number): string => {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 };
 
 const ordinalSuffix = (d: number): string => {

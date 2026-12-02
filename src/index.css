@@ -5847,6 +5847,821 @@ button.reel-add:hover {
   }
 }
 
+/* ── Entry add/edit form ────────────────────────────────────────────────────
+   Two pages. The left is what the entry is: one type bar, the cover, the
+   title, the type's own fields, every flag in one group, and genres. The
+   right is the log of it: the completion date, the rating dial, and the
+   description and notes side by side. It shares the backlog form's overlay,
+   entrance, close/cancel/save buttons, slot buttons and chips (bf-*). Type
+   and flag colours come in as --ef-type / --ef-flag (hex) and every tint is
+   mixed from them. */
+
+.ef-modal {
+  position: relative;
+  width: min(1200px, calc(100vw - 48px));
+  min-width: 980px;
+  height: min(660px, calc(100vh - 48px));
+  min-height: 600px;
+  overflow: hidden;
+  border-radius: 26px;
+  background: #19191b;
+  box-shadow: 0 40px 100px -20px rgba(0, 0, 0, 0.8);
+  outline: none;
+  animation: bf-modal-in 0.5s cubic-bezier(0.16, 0.84, 0.24, 1) both;
+}
+
+/* The hairline edge sits over both pages, so the right page's own fill
+   can't hide it. */
+.ef-modal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.ef-sheet {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 68fr) minmax(400px, 52fr);
+}
+
+.ef-page {
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* The right page is a shade lighter, with a soft shadow along the spine. */
+.ef-page-log {
+  container: ef-log / inline-size;
+  background: #1e1e21;
+  box-shadow:
+    inset 18px 0 28px -22px rgba(0, 0, 0, 0.85),
+    inset 1px 0 0 rgba(255, 255, 255, 0.05);
+}
+
+.ef-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8e8e93;
+}
+
+.ef-label-early {
+  color: #c4b5fd;
+}
+
+.ef-label-dlc {
+  color: #7dd3fc;
+}
+
+/* Type bar: each type is as wide as its name needs and the spare room is
+   shared out, so eight or eleven types fit in one row with full names. Only
+   "Adult Visual Novel" may wrap, and only if the bar ever runs short. */
+.ef-typebar {
+  flex: none;
+  height: 58px;
+  box-sizing: border-box;
+  padding: 4px;
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.ef-typebar-track {
+  position: relative;
+  height: 100%;
+  display: flex;
+}
+
+.ef-type-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  border-radius: 13px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--ef-type) 15%, transparent);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--ef-type) 48%, transparent),
+    0 8px 20px -10px var(--ef-type);
+}
+
+/* Slides only once it has been placed, so it doesn't fly in on open. */
+.ef-type-marker.is-ready {
+  transition:
+    left 0.42s cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 0.42s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background 0.42s ease,
+    box-shadow 0.42s ease;
+}
+
+.ef-type {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  padding: 0 5px;
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: #8e8e93;
+  transition: color 0.3s ease;
+}
+
+.ef-type:hover {
+  color: #d1d1d6;
+}
+
+.ef-type.is-on {
+  color: var(--ef-type);
+}
+
+.ef-type.can-wrap {
+  white-space: normal;
+  text-align: center;
+}
+
+.ef-type:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent);
+  outline-offset: -2px;
+}
+
+/* In a narrower window the cover gives up width first, so the fields keep
+   room for a flag's name on one line. */
+.ef-body {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(180px, 300px) minmax(290px, 1fr);
+  column-gap: 22px;
+  align-items: start;
+}
+
+/* Cover, with art. */
+.ef-cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 30px 60px -22px color-mix(in srgb, var(--ef-glow) 70%, transparent);
+}
+
+.ef-cover-tools {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  gap: 6px;
+}
+
+.ef-cover-tools.has-search {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
+}
+
+.ef-tool {
+  height: 36px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #d1d1d6;
+  background: rgba(255, 255, 255, 0.06);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.ef-tool:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ef-tool-primary {
+  color: color-mix(in srgb, var(--color-primary) 50%, white);
+  background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+.ef-tool-primary:hover {
+  color: color-mix(in srgb, var(--color-primary) 35%, white);
+  background: color-mix(in srgb, var(--color-primary) 26%, transparent);
+}
+
+/* Cover, still empty: tinted by the chosen type, as tall as cover + tools. */
+.ef-slot {
+  width: 100%;
+  aspect-ratio: 300 / 494;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(165deg, color-mix(in srgb, var(--ef-type) 13%, #1d1d20), #1b1b1e 65%);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.09);
+}
+
+.ef-slot-icon {
+  color: var(--ef-type);
+  opacity: 0.6;
+  transition: color 0.4s ease;
+}
+
+.ef-fields {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ef-title {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: #f5f5f7;
+  outline: none;
+}
+
+.ef-title::placeholder {
+  color: #4a4a4f;
+}
+
+.ef-field-grid {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.ef-field-grid.is-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ef-input {
+  margin-top: 6px;
+  width: 100%;
+  height: 40px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  padding: 0 13px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  outline: none;
+  transition: box-shadow 0.25s ease;
+}
+
+.ef-input::placeholder {
+  color: #6b6b72;
+}
+
+.ef-input:focus {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+
+.ef-input-early {
+  background: rgba(139, 92, 246, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.28);
+}
+
+.ef-input-early:focus {
+  box-shadow: inset 0 0 0 1.5px rgba(167, 139, 250, 0.6);
+}
+
+/* Every flag in one group, lit in the same colours as the card's glyphs. */
+.ef-flags {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.ef-flag {
+  min-height: 40px;
+  min-width: 0;
+  border-radius: 11px;
+  padding: 5px 11px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  color: #a1a1a6;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.ef-flag:hover {
+  color: #e5e5ea;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* Two columns leave a flag about 75px for its name. A longer name ("Early
+   Access", "Expansion / DLC") wraps onto a second line rather than being cut
+   off, the way "Adult Visual Novel" does in the type bar. */
+.ef-flag-label {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.ef-flag-dot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #141416;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.2);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ef-flag.is-on {
+  color: var(--ef-flag);
+  background: color-mix(in srgb, var(--ef-flag) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ef-flag) 46%, transparent);
+}
+
+.ef-flag.is-on .ef-flag-dot {
+  background: var(--ef-flag);
+  box-shadow: none;
+}
+
+.ef-flag.is-platinum.is-on {
+  color: #0f172a;
+  background: linear-gradient(100deg, #fbbf24, #fde68a 35%, #a5f3fc 65%, #67e8f9);
+  box-shadow: 0 6px 18px -6px rgba(34, 211, 238, 0.55);
+}
+
+.ef-flag.is-platinum.is-on .ef-flag-dot {
+  color: #fde68a;
+  background: #0f172a;
+}
+
+.ef-reveal {
+  margin-top: 8px;
+  animation: bf-release-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.ef-parent {
+  margin-top: 6px;
+  height: 48px;
+  border-radius: 11px;
+  padding: 0 6px 0 7px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(56, 189, 248, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.28);
+}
+
+.ef-parent-change {
+  height: 28px;
+  flex: none;
+  padding: 0 10px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  transition: background 0.2s ease;
+}
+
+.ef-parent-change:hover {
+  background: rgba(56, 189, 248, 0.2);
+}
+
+.ef-parent-unlink {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8e8e93;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.ef-parent-unlink:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ef-parent-pick {
+  margin-top: 6px;
+  width: 100%;
+  height: 42px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.22);
+  transition: background 0.2s ease;
+}
+
+.ef-parent-pick:hover {
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.ef-genres {
+  margin-top: 6px;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 6px 7px;
+  border-radius: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  cursor: text;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: box-shadow 0.25s ease;
+}
+
+.ef-genres:focus-within {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+
+.ef-genre-entry {
+  flex: 1;
+  min-width: 110px;
+}
+
+.ef-genre-field {
+  width: 100%;
+  padding: 3px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: #ffffff;
+  outline: none;
+}
+
+.ef-genre-field::placeholder {
+  color: #6b6b72;
+}
+
+/* The long date shows; the native date input sits invisibly over it, with
+   its picker button stretched to cover it, so a click anywhere opens it. */
+.ef-date {
+  position: relative;
+  margin-right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 6px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  color: #f5f5f7;
+  cursor: pointer;
+}
+
+.ef-date:has(.ef-date-input:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent);
+  outline-offset: 4px;
+}
+
+/* The longest date with both quick chips needs the full-width page; a
+   narrower page sets the date a little smaller so the chips stay beside it. */
+@container ef-log (max-width: 460px) {
+  .ef-date {
+    font-size: 19px;
+  }
+}
+
+.ef-date-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  color-scheme: dark;
+}
+
+.ef-date-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.ef-quick {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #a1a1a6;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ef-quick:hover {
+  color: #e5e5ea;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ef-quick.is-on {
+  color: #e5e5ea;
+  background: rgba(229, 229, 234, 0.13);
+  box-shadow: inset 0 0 0 1.5px rgba(229, 229, 234, 0.4);
+}
+
+.ef-dial {
+  flex: none;
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+}
+
+/* Description and notes as a pair. */
+.ef-words {
+  margin-top: 12px;
+  flex: 1;
+  min-height: 110px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ef-word {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ef-text {
+  margin-top: 6px;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 13px;
+  padding: 11px 13px;
+  resize: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.55;
+  color: #f5f5f7;
+  background: rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  outline: none;
+  transition: box-shadow 0.25s ease;
+}
+
+.ef-text::placeholder {
+  color: #6b6b72;
+}
+
+.ef-text:focus {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+
+/* ── Rating dial ─────────────────────────────────────────────────────────────
+   A 270° gauge (RatingDial.tsx). --rd-color is the rating colour; the arc,
+   knob, lit ticks and the chosen number all take it. Everything moves on
+   finite transitions; dragging shortens them so the dial keeps up. */
+
+.rating-dial {
+  --rd-dur: 0.55s;
+  position: relative;
+  width: 312px;
+  height: 312px;
+  flex: none;
+  user-select: none;
+}
+
+.rating-dial.is-dragging {
+  --rd-dur: 0.12s;
+}
+
+.rating-dial-spoke {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rating-dial-tick {
+  position: absolute;
+  left: 155px;
+  top: 35px;
+  width: 2px;
+  height: 5px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.12);
+  transition: background 0.18s ease;
+}
+
+.rating-dial-tick.is-major {
+  top: 31px;
+  height: 9px;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.rating-dial-tick.is-lit {
+  background: var(--rd-color);
+}
+
+.rating-dial-arc {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: filter 0.4s ease;
+}
+
+.rating-dial-arc path {
+  fill: none;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+
+.rating-dial-track {
+  stroke: rgba(255, 255, 255, 0.08);
+}
+
+.rating-dial-ghost {
+  transition: stroke-dasharray 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+}
+
+.rating-dial-fill {
+  stroke: var(--rd-color);
+  transition:
+    stroke-dasharray var(--rd-dur) cubic-bezier(0.2, 0.8, 0.2, 1),
+    stroke 0.35s ease,
+    opacity 0.2s ease;
+}
+
+.rating-dial-knob-track {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: transform var(--rd-dur) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.rating-dial-knob {
+  position: absolute;
+  left: 146px;
+  top: 42px;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--rd-color) 45%, transparent),
+    0 0 18px var(--rd-color);
+  transition: box-shadow 0.35s ease, opacity 0.2s ease;
+}
+
+.rating-dial-surface {
+  position: absolute;
+  left: 22px;
+  top: 22px;
+  z-index: 1;
+  width: 268px;
+  height: 268px;
+  border-radius: 9999px;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.rating-dial.is-dragging .rating-dial-surface {
+  cursor: grabbing;
+}
+
+.rating-dial-surface:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 60%, transparent);
+}
+
+.rating-dial-number {
+  position: absolute;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #7a7a82;
+  transition: background 0.25s ease, color 0.25s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.rating-dial-number.is-below {
+  color: var(--rd-color);
+}
+
+.rating-dial-number.is-hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  transform: scale(1.14);
+}
+
+.rating-dial-number.is-selected {
+  color: #ffffff;
+  background: var(--rd-color);
+  transform: scale(1.08);
+}
+
+.rating-dial-center {
+  position: absolute;
+  left: 96px;
+  top: 98px;
+  z-index: 3;
+  width: 120px;
+  height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.rating-dial-value {
+  font-size: 68px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  transition: text-shadow 0.4s ease;
+}
+
+.rating-dial-clear {
+  margin-top: 8px;
+  padding: 3px 8px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #8e8e93;
+  pointer-events: auto;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+
+.rating-dial-clear:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* A 10/10 glows green, like the card. */
+.rating-dial.is-perfect .rating-dial-arc {
+  filter: drop-shadow(0 0 10px rgba(52, 211, 153, 0.7));
+}
+
+.rating-dial.is-perfect .rating-dial-value {
+  text-shadow: 0 0 24px rgba(52, 211, 153, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ef-modal,
+  .ef-reveal {
+    animation: none;
+  }
+
+  .ef-type-marker.is-ready,
+  .rating-dial *,
+  .rating-dial-tick {
+    transition: none !important;
+  }
+}
+
 /* Spin animation for loading indicators */
 @keyframes spin {
   from {
