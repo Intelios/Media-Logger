@@ -91,7 +91,7 @@ export function ExpansionsModal({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 animate-in fade-in duration-200"
+        className="bf-overlay fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
         onClick={onClose}
       />
 
@@ -105,7 +105,7 @@ export function ExpansionsModal({
         meta={`${entries.length} ${entries.length === 1 ? 'expansion' : 'expansions'}`}
         onClose={onClose}
         closeLabel="Close expansions"
-        className="fixed inset-4 md:inset-10 lg:inset-16 z-50 animate-in zoom-in-95 fade-in duration-200"
+        className="fixed inset-4 md:inset-10 lg:inset-16 z-50 ix-enter-rise"
       >
         {/* Scrollable Content */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto p-6">

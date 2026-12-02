@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, Check, ChevronDown, Layers, Minus, Plus, Trophy, X } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Layers, Minus, Plus } from "lucide-react";
 import type { AwardYearSummary } from "../../lib/awards-logic";
 import { useEscapeToClose } from "../../lib/useEscapeToClose";
 import { useFocusTrap } from "../../lib/useFocusTrap";
 import { cn } from "../../lib/utils_ui";
+import { IndexTabCloseButton, IndexTabPanel } from "../IndexTabPanel";
 
 interface CreateAwardYearModalProps {
   isOpen: boolean;
@@ -17,7 +18,7 @@ const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6ab5c]/60";
 
 const STEP_BUTTON =
-  `flex h-14 w-11 items-center justify-center rounded-[12px] border border-white/10 bg-white/[0.04] text-white/55 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`;
+  `flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/60 transition-colors hover:bg-white/[0.12] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`;
 
 function countLabel(count: number, singular: string, plural: string): string {
   return `${count} ${count === 1 ? singular : plural}`;
@@ -124,116 +125,83 @@ export function CreateAwardYearModal({ isOpen, years, onClose, onSubmit }: Creat
 
   if (!isOpen) return null;
 
+  // Only a chosen source needs explaining: what gets copied and what doesn't.
   const copyHint = source
     ? `Reuses all ${countLabel(source.categories, "category", "categories")} from ${source.year}, in their stored order and with their media types. Winners start blank.`
-    : sourceYears.length > 0
-      ? "Start empty and add categories later, or copy an existing year's list."
-      : "Start empty and add categories after the year exists.";
+    : null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+      className="bf-overlay fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
       onClick={close}
     >
-      <div
+      <IndexTabPanel
         ref={modalRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-award-year-title"
+        tab="New Award Year"
+        tone="gold"
         aria-busy={submitting}
         onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-[440px] rounded-[20px] border border-white/10 bg-gradient-to-b from-[#1c1916] to-[#131110] shadow-2xl shadow-black/60"
+        className="ix-gold ix-enter w-full max-w-[440px]"
+        // The "Start from" menu hangs below its control and may reach past
+        // the panel's bottom edge, so the panel must not clip it.
+        panelClassName="overflow-visible"
       >
-        <div className="flex items-start gap-3 rounded-t-[20px] border-b border-white/5 bg-gradient-to-r from-[#d6ab5c]/[0.10] via-transparent to-transparent px-5 py-4">
-          <div className="rounded-[12px] bg-[#d6ab5c]/15 p-2.5 text-[#f0d391]">
-            <Trophy size={18} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2
-              id="create-award-year-title"
-              className="text-[17px] font-semibold leading-tight text-white"
-            >
-              New award year
-            </h2>
-            <p className="mt-0.5 text-[12.5px] text-white/45">Add a year to the awards archive.</p>
-          </div>
-          <button
-            type="button"
-            onClick={close}
-            disabled={submitting}
-            aria-label="Close"
-            className={cn(
-              "rounded-lg p-1.5 text-white/45 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40",
-              FOCUS_RING
-            )}
-          >
-            <X size={16} />
-          </button>
-        </div>
-
         <form onSubmit={handleSubmit}>
-          <div className="space-y-5 px-5 py-5">
-            <div>
-              <label
-                htmlFor="award-year"
-                className="mb-2 block text-[12.5px] font-medium text-white/50"
+          {/* The year is the subject, typed straight into the title row. */}
+          <div className="px-6 pt-6">
+            <div className="flex items-center gap-2">
+              <input
+                id="award-year"
+                autoFocus
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={value}
+                disabled={submitting}
+                aria-label="Year"
+                aria-invalid={Boolean(yearHint)}
+                aria-describedby={yearHint ? "award-year-hint" : undefined}
+                onChange={(event) => {
+                  setValue(event.target.value.replace(/\D/gu, ""));
+                  setError(null);
+                }}
+                className="ix-name min-w-0 flex-1 tabular-nums disabled:opacity-50"
+                style={yearHint ? { borderColor: "rgba(251, 191, 36, 0.6)" } : undefined}
+              />
+              <button
+                type="button"
+                onClick={() => stepYear(-1)}
+                disabled={submitting}
+                aria-label="Previous year"
+                className={STEP_BUTTON}
               >
-                Year
-              </label>
-              <div className="flex items-stretch gap-2">
-                <input
-                  id="award-year"
-                  autoFocus
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={value}
-                  disabled={submitting}
-                  aria-invalid={Boolean(yearHint)}
-                  aria-describedby={yearHint ? "award-year-hint" : undefined}
-                  onChange={(event) => {
-                    setValue(event.target.value.replace(/\D/gu, ""));
-                    setError(null);
-                  }}
-                  className={cn(
-                    "h-14 min-w-0 flex-1 rounded-[12px] border bg-white/[0.04] px-4 text-[24px] font-semibold tabular-nums tracking-tight text-white outline-none transition-colors focus:bg-white/[0.06] disabled:opacity-50",
-                    yearHint
-                      ? "border-amber-400/40 focus:border-amber-400/60"
-                      : "border-white/10 focus:border-[#d6ab5c]/50"
-                  )}
-                />
-                <button
-                  type="button"
-                  onClick={() => stepYear(-1)}
-                  disabled={submitting}
-                  aria-label="Previous year"
-                  className={STEP_BUTTON}
-                >
-                  <Minus size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepYear(1)}
-                  disabled={submitting}
-                  aria-label="Next year"
-                  className={STEP_BUTTON}
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
-              {yearHint && (
-                <p
-                  id="award-year-hint"
-                  className="mt-2 flex items-center gap-1.5 text-[12px] text-amber-300/90"
-                >
-                  <AlertCircle size={12} className="shrink-0" />
-                  {yearHint}
-                </p>
-              )}
+                <Minus size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepYear(1)}
+                disabled={submitting}
+                aria-label="Next year"
+                className={STEP_BUTTON}
+              >
+                <Plus size={16} />
+              </button>
+              <IndexTabCloseButton onClick={close} disabled={submitting} className="ml-2" />
             </div>
+            {yearHint && (
+              <p
+                id="award-year-hint"
+                className="mt-2 flex items-center gap-1.5 text-[12px] text-amber-300/90"
+              >
+                <AlertCircle size={12} className="shrink-0" />
+                {yearHint}
+              </p>
+            )}
+          </div>
 
+          <div className="space-y-5 px-6 pt-6">
             <div ref={menuRef} className="relative">
-              <span id="award-copy-label" className="mb-2 block text-[12.5px] font-medium text-white/50">
+              <span id="award-copy-label" className="bf-label mb-2.5 block">
                 Start from
               </span>
               {/* The menu is anchored to the control itself; the hint below it
@@ -246,26 +214,21 @@ export function CreateAwardYearModal({ isOpen, years, onClose, onSubmit }: Creat
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
                   aria-labelledby="award-copy-label award-copy-value"
-                  className={cn(
-                    "flex w-full items-center gap-2.5 rounded-[12px] border px-3 py-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-                    menuOpen
-                      ? "border-[#d6ab5c]/50 bg-white/[0.06]"
-                      : "border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.06]",
-                    FOCUS_RING
-                  )}
+                  className="ix-row w-full px-4 text-left disabled:cursor-not-allowed disabled:opacity-50"
+                  style={menuOpen ? { background: "rgba(255, 255, 255, 0.06)" } : undefined}
                 >
-                  <Layers size={15} className="shrink-0 text-white/45" />
+                  <Layers size={15} className="shrink-0 text-[#d6ab5c]" />
                   <span
                     id="award-copy-value"
-                    className="min-w-0 flex-1 truncate text-[14px] font-medium text-white"
+                    className="min-w-0 flex-1 truncate text-[14px] font-semibold text-white"
                   >
                     {source ? `Copy ${source.year}` : "Start empty"}
                   </span>
-                  <span className="shrink-0 text-[12px] tabular-nums text-white/35">
+                  <span className="shrink-0 text-[12.5px] tabular-nums text-white/40">
                     {source ? countLabel(source.categories, "category", "categories") : "No categories"}
                   </span>
                   <ChevronDown
-                    size={14}
+                    size={15}
                     className={cn(
                       "shrink-0 text-white/40 transition-transform",
                       menuOpen && "rotate-180"
@@ -277,7 +240,7 @@ export function CreateAwardYearModal({ isOpen, years, onClose, onSubmit }: Creat
                   <div
                     role="menu"
                     aria-labelledby="award-copy-label"
-                    className="custom-scrollbar absolute left-0 right-0 top-[calc(100%+6px)] z-20 max-h-64 overflow-y-auto rounded-[12px] border border-white/10 bg-[#211d18] p-1 shadow-2xl shadow-black/60"
+                    className="custom-scrollbar absolute left-0 right-0 top-[calc(100%+6px)] z-20 max-h-64 overflow-y-auto rounded-[14px] bg-[#232326] p-1 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.09),0_24px_48px_-16px_rgba(0,0,0,0.85)]"
                   >
                     <button
                       type="button"
@@ -288,7 +251,7 @@ export function CreateAwardYearModal({ isOpen, years, onClose, onSubmit }: Creat
                         setMenuOpen(false);
                       }}
                       className={cn(
-                        "flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors",
+                        "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors",
                         copyFromYear === null ? "bg-[#d6ab5c]/10" : "hover:bg-white/5",
                         FOCUS_RING
                       )}
@@ -315,7 +278,7 @@ export function CreateAwardYearModal({ isOpen, years, onClose, onSubmit }: Creat
                             setMenuOpen(false);
                           }}
                           className={cn(
-                            "flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors",
+                            "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors",
                             selected ? "bg-[#d6ab5c]/10" : "hover:bg-white/5",
                             FOCUS_RING
                           )}
@@ -336,7 +299,7 @@ export function CreateAwardYearModal({ isOpen, years, onClose, onSubmit }: Creat
                 )}
               </div>
 
-              <p className="mt-2 text-[12px] leading-relaxed text-white/35">{copyHint}</p>
+              {copyHint && <p className="mt-2.5 text-[12.5px] leading-relaxed text-white/40">{copyHint}</p>}
             </div>
 
             {error && (
@@ -347,31 +310,16 @@ export function CreateAwardYearModal({ isOpen, years, onClose, onSubmit }: Creat
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 rounded-b-[20px] border-t border-white/5 bg-black/20 px-5 py-4">
-            <button
-              type="button"
-              onClick={close}
-              disabled={submitting}
-              className={cn(
-                "h-[38px] rounded-[10px] px-3.5 text-[13px] font-semibold text-white/60 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40",
-                FOCUS_RING
-              )}
-            >
+          <div className="flex items-center justify-end gap-2 px-6 pb-6 pt-6">
+            <button type="button" onClick={close} disabled={submitting} className="bf-ghost disabled:opacity-40">
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className={cn(
-                "h-[38px] rounded-[10px] bg-[#d6ab5c] px-4 text-[13px] font-semibold text-[#1d150a] transition-colors hover:bg-[#e0b76b] disabled:cursor-not-allowed disabled:opacity-40",
-                FOCUS_RING
-              )}
-            >
+            <button type="submit" disabled={!canSubmit} className="bf-submit">
               {submitting ? "Creating…" : "Create year"}
             </button>
           </div>
         </form>
-      </div>
+      </IndexTabPanel>
     </div>,
     document.body
   );

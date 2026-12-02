@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "framer-motion";
-import { X, Save, GripVertical, ArrowUpDown, ChevronUp, ChevronDown, Layers } from "lucide-react";
+import { GripVertical, ChevronUp, ChevronDown, Layers } from "lucide-react";
 import { DndContext, DragOverlay, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -9,7 +8,8 @@ import { useEscapeToClose } from "../../lib/useEscapeToClose";
 import { useFocusTrap } from "../../lib/useFocusTrap";
 import { useHoverTooltip } from "../HoverTooltip";
 import { CoverImage } from "../CoverImage";
-import { ENTRY_TYPES, getTypeBadgeStyle } from "../../lib/media-config";
+import { IndexTabPanel } from "../IndexTabPanel";
+import { ENTRY_TYPES, getEntryTypeIcon, getTypeAccentHex } from "../../lib/media-config";
 import { cn } from "../../lib/utils_ui";
 
 // Awards reorder is two-level: sections (media types) move as blocks via the
@@ -34,8 +34,12 @@ interface AwardReorderModalProps {
   onClose: () => void;
   groups: AwardReorderGroup[];
   onSave: (groups: AwardReorderGroup[]) => void;
+  /** What is being reordered ("2025 Awards"), shown as the panel's title. */
   title?: string;
 }
+
+/** The Awards gold, for sections that aren't a media type ("General"). */
+const AWARD_GOLD = "#d6ab5c";
 
 type Sensors = ReturnType<typeof useSensors>;
 
@@ -43,19 +47,19 @@ type Sensors = ReturnType<typeof useSensors>;
 function RowContent({ item, index }: { item: AwardReorderItem; index: number }) {
   return (
     <>
-      <span className="w-6 shrink-0 text-right font-mono text-xs tabular-nums text-gray-500">
+      <span className="w-6 shrink-0 text-right text-[12.5px] font-semibold tabular-nums text-white/35">
         {index + 1}
       </span>
       <CoverImage
         path={item.imageUrl}
         variant="small"
         priority="low"
-        containerClassName="h-10 w-[26px] shrink-0 rounded-md overflow-hidden bg-white/5"
+        containerClassName="h-[45px] w-[30px] shrink-0 overflow-hidden rounded-[7px] bg-white/5 shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
         imageClassName="h-full w-full object-cover"
       />
-      <div className="flex-1 min-w-0">
-        <p className="truncate text-sm font-medium">{item.name}</p>
-        {item.subtitle && <p className="truncate text-xs text-gray-500">{item.subtitle}</p>}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] font-semibold text-white">{item.name}</p>
+        {item.subtitle && <p className="truncate text-[12.5px] text-white/45">{item.subtitle}</p>}
       </div>
     </>
   );
@@ -71,21 +75,22 @@ function SortableRow({ item, index }: { item: AwardReorderItem; index: number })
     position: 'relative' as const,
   };
 
+  // The whole row is the handle: it has nothing else to click.
   return (
     <div
       ref={setNodeRef}
       style={style}
+      {...attributes}
+      {...listeners}
+      aria-label={`${index + 1}. ${item.name}`}
       className={cn(
-        "relative flex w-full items-center gap-3 rounded-xl border p-2.5 transition-[background-color,border-color]",
-        isDragging
-          ? "border-dashed border-primary/40 bg-primary/[0.06] opacity-60"
-          : "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]"
+        "ix-row group w-full cursor-grab touch-none py-2 pl-2 pr-3 active:cursor-grabbing",
+        // While the overlay carries the visual, the live row only marks the landing slot.
+        isDragging && "is-draft opacity-60"
       )}
     >
       <RowContent item={item} index={index} />
-      <div {...attributes} {...listeners} className="cursor-grab touch-none text-gray-500 hover:text-primary active:cursor-grabbing">
-        <GripVertical size={18} />
-      </div>
+      <GripVertical size={17} className="shrink-0 text-white/30 transition-colors group-hover:text-white/70" />
     </div>
   );
 }
@@ -110,7 +115,9 @@ function GroupSection({
 }) {
   const [activeId, setActiveId] = useState<number | null>(null);
   const { bindTooltip } = useHoverTooltip();
-  const badge = ENTRY_TYPES.includes(group.key) ? getTypeBadgeStyle(group.key) : null;
+  const isType = ENTRY_TYPES.includes(group.key);
+  const SectionIcon = isType ? getEntryTypeIcon(group.key) : Layers;
+  const sectionColor = isType ? getTypeAccentHex(group.key) : AWARD_GOLD;
   const activeItem = activeId === null ? null : group.items.find(i => i.id === activeId) ?? null;
 
   const handleDragStart = (event: DragStartEvent) => setActiveId(event.active.id as number);
@@ -125,27 +132,20 @@ function GroupSection({
     onItemsChange(arrayMove(group.items, oldIndex, newIndex));
   };
 
-  const moveBtn = "flex items-center justify-center rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-white/10 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-500";
-
   return (
-    <section className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]">
-      <header className="flex items-center gap-2.5 border-b border-white/5 bg-white/[0.03] px-3.5 py-2.5">
-        <span className={cn(
-          "flex h-6 w-6 items-center justify-center rounded-lg text-white",
-          badge ? badge.bg : "bg-white/10 text-gray-300"
-        )}>
-          {badge ? badge.icon : <Layers size={12} />}
-        </span>
-        <span className="text-sm font-semibold text-gray-200">{group.key}</span>
-        <span className="text-xs text-gray-500">{group.items.length} award{group.items.length !== 1 ? "s" : ""}</span>
-        <div className="ml-auto flex items-center gap-0.5">
+    <section>
+      {/* The section moves as a block, by its arrows. */}
+      <header className="flex items-center gap-2 pb-2 pl-1">
+        <SectionIcon size={15} strokeWidth={2.2} className="shrink-0" style={{ color: sectionColor }} />
+        <span className="text-[13.5px] font-semibold" style={{ color: sectionColor }}>{group.key}</span>
+        <div className="ml-auto flex items-center">
           <button
             type="button"
             onClick={() => onMoveGroup(-1)}
             disabled={index === 0}
             {...bindTooltip("Move section up")}
             aria-label={`Move ${group.key} up`}
-            className={moveBtn}
+            className="ix-icon"
           >
             <ChevronUp size={15} />
           </button>
@@ -155,14 +155,14 @@ function GroupSection({
             disabled={index === groupCount - 1}
             {...bindTooltip("Move section down")}
             aria-label={`Move ${group.key} down`}
-            className={moveBtn}
+            className="ix-icon"
           >
             <ChevronDown size={15} />
           </button>
         </div>
       </header>
 
-      <div className="flex flex-col gap-2 p-3">
+      <div className="flex flex-col gap-1.5">
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -177,13 +177,14 @@ function GroupSection({
           </SortableContext>
           <DragOverlay dropAnimation={null}>
             {activeItem ? (
-              <div className="pointer-events-none relative flex w-full items-center gap-3 rounded-xl border border-primary/40 bg-[#202020] p-2.5 shadow-xl shadow-primary/25">
-                <span
-                  className="absolute inset-y-2 left-0 w-[3px] rounded-full"
-                  style={{ background: "linear-gradient(to bottom, var(--color-primary), var(--color-secondary))" }}
-                />
-                <GripVertical size={18} className="shrink-0 text-primary" />
-                <RowContent item={activeItem} index={0} />
+              <div
+                className="pointer-events-none flex w-full scale-[1.02] items-center gap-3 rounded-[14px] bg-[#26262a] py-2 pl-2 pr-3"
+                style={{
+                  boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${AWARD_GOLD} 60%, transparent), 0 24px 48px -18px rgba(0, 0, 0, 0.85)`,
+                }}
+              >
+                <RowContent item={activeItem} index={group.items.indexOf(activeItem)} />
+                <GripVertical size={17} className="shrink-0 text-[#d6ab5c]" />
               </div>
             ) : null}
           </DragOverlay>
@@ -198,13 +199,14 @@ export function AwardReorderModal({
   onClose,
   groups,
   onSave,
-  title = "Reorder Awards",
+  title,
 }: AwardReorderModalProps) {
   const [orderedGroups, setOrderedGroups] = useState<AwardReorderGroup[]>([]);
   // Flat-position snapshot from when the modal opened — a moved group shifts
   // every item inside it, so flat index deltas capture both levels of change.
   const originalIndex = useMemo(() => new Map<number, number>(), []);
   const modalRef = useRef<HTMLDivElement>(null);
+  const backdropPressRef = useRef(false);
 
   useEscapeToClose(isOpen, onClose);
   useFocusTrap(isOpen, modalRef);
@@ -239,53 +241,31 @@ export function AwardReorderModal({
 
   if (!isOpen) return null;
 
-  const itemCount = flatIds.length;
-
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md" onClick={onClose}>
-      <motion.div
+    <div
+      className="bf-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+      onPointerDown={(e) => {
+        backdropPressRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        // Only a click that also started on the backdrop closes: a drag
+        // released outside the panel must not throw the new order away.
+        if (e.target === e.currentTarget && backdropPressRef.current) onClose();
+        backdropPressRef.current = false;
+      }}
+    >
+      <IndexTabPanel
         ref={modalRef}
-        initial={{ opacity: 0, scale: 0.96, y: 8 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 320, damping: 28 }}
+        tab="Reorder Awards"
+        tone="gold"
+        title={title}
+        onClose={onClose}
         onClick={(e) => e.stopPropagation()}
-        className="glass-surface flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border shadow-2xl"
+        className="ix-gold ix-enter w-full max-w-2xl"
+        panelClassName="flex max-h-[86vh] flex-col"
       >
-        {/* Header */}
-        <header
-          className="flex items-center gap-3 border-b p-5"
-          style={{
-            borderColor: "var(--color-border-subtle)",
-            background: "linear-gradient(to right, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent)",
-          }}
-        >
-          <div
-            className="shrink-0 rounded-xl p-2.5"
-            style={{
-              background: "linear-gradient(to bottom right, color-mix(in srgb, var(--color-primary) 22%, transparent), color-mix(in srgb, var(--color-secondary) 22%, transparent))",
-              boxShadow: "0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)",
-            }}
-          >
-            <ArrowUpDown size={20} style={{ color: "var(--color-primary)" }} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h3
-              className="bg-clip-text text-xl font-bold text-transparent"
-              style={{ backgroundImage: "linear-gradient(to right, var(--color-primary), var(--color-secondary))" }}
-            >
-              {title}
-            </h3>
-            <p className="mt-0.5 text-xs text-gray-400">
-              {orderedGroups.length} sections · {itemCount} {itemCount === 1 ? "award" : "awards"}
-            </p>
-          </div>
-          <button onClick={onClose} className="rounded-xl p-2 text-gray-400 transition-colors hover:bg-white/10 hover:text-white">
-            <X size={20} />
-          </button>
-        </header>
-
         {/* Body: one sortable section per media type */}
-        <div className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        <div className="custom-scrollbar mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-1">
           {orderedGroups.map((group, index) => (
             <GroupSection
               key={group.key}
@@ -300,28 +280,20 @@ export function AwardReorderModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t p-4" style={{ borderColor: "var(--color-border-subtle)" }}>
-          <span className={`text-xs font-medium ${movedCount > 0 ? "text-primary" : "text-gray-600"}`}>
-            {movedCount > 0 ? `${movedCount} moved` : "No changes"}
+        <div className="flex items-center justify-between gap-3 px-5 pb-5 pt-4">
+          <span className="text-[12.5px] font-semibold tabular-nums text-[#f0d391]">
+            {movedCount > 0 ? `${movedCount} moved` : ""}
           </span>
-          <div className="flex gap-3">
-            <button
-              onClick={onClose}
-              className="rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 font-semibold text-gray-300 transition-colors hover:bg-white/10"
-            >
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className="bf-ghost">
               Cancel
             </button>
-            <button
-              onClick={() => onSave(orderedGroups)}
-              disabled={movedCount === 0}
-              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-primary to-purple-500 px-5 py-2.5 font-bold text-white shadow-lg shadow-primary/25 transition-all hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-            >
-              <Save size={18} />
+            <button type="button" onClick={() => onSave(orderedGroups)} disabled={movedCount === 0} className="bf-submit">
               Save Order
             </button>
           </div>
         </div>
-      </motion.div>
+      </IndexTabPanel>
     </div>,
     document.body
   );

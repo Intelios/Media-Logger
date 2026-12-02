@@ -76,7 +76,7 @@ export function ConfirmDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="bf-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
       onClick={() => {
         if (!isSubmitting) onClose();
       }}
@@ -89,7 +89,7 @@ export function ConfirmDialog({
         meta={subject ? subtitleText : undefined}
         onClose={subject ? onClose : undefined}
         closeDisabled={isSubmitting}
-        className="w-full max-w-md animate-in fade-in zoom-in-95 duration-200"
+        className="w-full max-w-md ix-enter"
         onClick={(event) => event.stopPropagation()}
       >
         {subject ? (

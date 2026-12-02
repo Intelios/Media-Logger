@@ -40,7 +40,7 @@ export function GenreBreakdownModal({ isOpen, onClose, genres, totalEntries, onG
         <>
             {/* Backdrop */}
             <div
-                className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 animate-in fade-in duration-200"
+                className="bf-overlay fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
                 onClick={onClose}
             />
 
@@ -52,7 +52,7 @@ export function GenreBreakdownModal({ isOpen, onClose, genres, totalEntries, onG
                 title={`${genres.length} ${genres.length === 1 ? "genre" : "genres"}`}
                 meta={`across ${totalEntries} ${totalEntries === 1 ? "entry" : "entries"} — click a genre to view its entries`}
                 onClose={onClose}
-                className="fixed inset-4 md:inset-10 lg:inset-16 z-50 animate-in zoom-in-95 fade-in duration-200"
+                className="fixed inset-4 md:inset-10 lg:inset-16 z-50 ix-enter-rise"
             >
                 {/* Sort Controls */}
                 <div className="flex items-center gap-2 px-6 pt-4 pb-3 border-b border-white/5 shrink-0">

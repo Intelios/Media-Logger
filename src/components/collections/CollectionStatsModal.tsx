@@ -140,7 +140,7 @@ export function CollectionStatsModal({ isOpen, onClose, collection, items, eras 
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 animate-in fade-in duration-200"
+        className="bf-overlay fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
         onClick={onClose}
       />
 
@@ -158,7 +158,7 @@ export function CollectionStatsModal({ isOpen, onClose, collection, items, eras 
         }
         onClose={onClose}
         closeLabel="Close collection stats"
-        className="fixed inset-4 md:inset-10 lg:inset-16 z-50 animate-in zoom-in-95 fade-in duration-200"
+        className="fixed inset-4 md:inset-10 lg:inset-16 z-50 ix-enter-rise"
       >
         {/* Headline figures */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 px-6 pt-5 pb-4 border-b border-white/5 shrink-0">

@@ -122,7 +122,7 @@ export function CategoryPicker({
                         <button
                             type="button"
                             onClick={() => setShowNewInput(true)}
-                            className="ix-row is-draft w-full px-4 text-left text-[14px] font-semibold text-[#f0d391] hover:bg-[#d6ab5c]/[0.06]"
+                            className="ix-row is-draft w-full px-4 text-left text-[14px] font-semibold text-[#f0d391]"
                         >
                             <Plus size={17} strokeWidth={2.4} className="shrink-0" />
                             Create New Award
@@ -236,7 +236,7 @@ export function CategoryPicker({
                                         )}
                                     </span>
                                 </span>
-                                <span className="ix-pill is-accent h-8 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                                <span className="ix-pill is-accent opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                                     <Plus size={14} strokeWidth={2.4} />
                                     Add
                                 </span>

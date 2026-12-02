@@ -83,7 +83,7 @@ export default function MediaCardDialogs({
   if (dialog === "details") {
     return createPortal(
       <div
-        className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+        className="bf-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
         onClick={(event) => {
           event.stopPropagation();
           onClose();
@@ -97,7 +97,7 @@ export default function MediaCardDialogs({
           meta={entryMeta || undefined}
           onClose={onClose}
           closeLabel="Close details"
-          className="w-full max-w-lg animate-in fade-in zoom-in-95 duration-200"
+          className="w-full max-w-lg ix-enter"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="p-5 max-h-[60vh] overflow-y-auto custom-scrollbar space-y-4">
@@ -171,7 +171,7 @@ export default function MediaCardDialogs({
   if (dialog === "image") {
     return createPortal(
       <div
-        className="fixed inset-0 z-[100] flex items-center justify-center p-8 bg-black/95 backdrop-blur-md"
+        className="bf-overlay fixed inset-0 z-[100] flex items-center justify-center p-8 bg-black/95 backdrop-blur-md"
         onClick={(event) => {
           event.stopPropagation();
           onClose();
@@ -190,7 +190,7 @@ export default function MediaCardDialogs({
 
         <div
           ref={modalRef}
-          className="relative flex flex-col items-center justify-center animate-in fade-in zoom-in-95 duration-200"
+          className="relative flex flex-col items-center justify-center ix-enter"
           onClick={(event) => event.stopPropagation()}
         >
           <CoverImage
@@ -221,7 +221,7 @@ export default function MediaCardDialogs({
   if (dialog === "delete") {
     return createPortal(
       <div
-        className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+        className="bf-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
         onClick={(event) => {
           event.stopPropagation();
           onClose();
@@ -235,7 +235,7 @@ export default function MediaCardDialogs({
           meta="This action cannot be undone"
           onClose={onClose}
           closeLabel="Cancel delete"
-          className="w-full max-w-md animate-in fade-in zoom-in-95 duration-200"
+          className="w-full max-w-md ix-enter"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="p-5">
@@ -273,7 +273,7 @@ export default function MediaCardDialogs({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="bf-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
       onClick={(event) => {
         event.stopPropagation();
         onClose();
@@ -287,7 +287,7 @@ export default function MediaCardDialogs({
         meta={duplicatesMeta}
         onClose={onClose}
         closeLabel="Close duplicates"
-        className="w-full max-w-2xl animate-in fade-in zoom-in-95 duration-200"
+        className="w-full max-w-2xl ix-enter"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="p-5 max-h-[60vh] overflow-y-auto custom-scrollbar">

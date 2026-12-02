@@ -140,7 +140,7 @@ export function IndexTabCloseButton({
       aria-label={label}
       className={cn(
         "-mr-1 flex shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/55 transition-colors",
-        "hover:bg-white/[0.12] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70",
+        "hover:bg-white/[0.12] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--color-primary)_70%,transparent)]",
         "disabled:cursor-not-allowed disabled:opacity-40",
         sheet ? "h-8 w-8" : "h-7 w-7",
         className

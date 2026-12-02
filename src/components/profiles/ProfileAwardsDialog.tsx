@@ -27,7 +27,7 @@ export function ProfileAwardsDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+      className="bf-overlay fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -39,7 +39,7 @@ export function ProfileAwardsDialog({
         title={name}
         meta={`${total} ${total === 1 ? 'award' : 'awards'}`}
         onClose={onClose}
-        className="w-full max-w-lg animate-in fade-in zoom-in-95 duration-200"
+        className="w-full max-w-lg ix-enter"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="custom-scrollbar max-h-[60vh] space-y-5 overflow-y-auto p-4">

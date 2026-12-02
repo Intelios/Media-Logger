@@ -682,7 +682,7 @@ export default function AwardsPage() {
         onClose={() => setReorderOpen(false)}
         groups={reorderGroups}
         onSave={handleReorderSave}
-        title={`Reorder ${selectedYear} Awards`}
+        title={selectedYear ? `${selectedYear} Awards` : undefined}
       />
 
       <CategoryPicker

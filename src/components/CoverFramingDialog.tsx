@@ -247,7 +247,7 @@ export function CoverFramingDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="bf-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
       onPointerDown={(event) => {
         backdropPressRef.current = event.target === event.currentTarget;
       }}
@@ -265,7 +265,7 @@ export function CoverFramingDialog({
         tone="sky"
         title={name}
         onClose={onCancel}
-        className="w-full max-w-xl animate-in fade-in zoom-in-95 duration-200"
+        className="w-full max-w-xl ix-enter"
         onClick={(event) => event.stopPropagation()}
       >
         <div
