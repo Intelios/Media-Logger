@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X, Search, Loader2, AlertCircle, ImageOff } from "lucide-react";
-import { cn } from "../lib/utils_ui";
+import { Search, Loader2, AlertCircle } from "lucide-react";
 import { useEscapeToClose } from "../lib/useEscapeToClose";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { CoverImage } from "./CoverImage";
+import { IndexTabCloseButton, IndexTabPanel } from "./IndexTabPanel";
 import type { StagedCoverImport } from "../lib/image-service";
 import {
   getCoverSearchAvailability,
@@ -97,140 +97,111 @@ export function CoverSearchModal({
 
   if (!isOpen) return null;
 
+  const busy = status === "loading" || stagingId !== null;
+
   // Portalled to <body> so a parent's `space-y-*` margin can't offset the
   // fixed overlay — see the note in EntryForm.
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="bf-overlay fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
       onClick={onClose}
     >
-      <div
+      <IndexTabPanel
         ref={modalRef}
+        tab="Cover Search"
+        tone="sky"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl max-h-[85vh] rounded-3xl border border-white/10 shadow-2xl overflow-hidden flex flex-col"
-        style={{ backgroundColor: "var(--color-surface)" }}
+        className="ix-enter w-full max-w-4xl"
+        panelClassName="flex max-h-[85vh] flex-col"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-              style={{
-                background:
-                  "linear-gradient(to bottom right, var(--color-primary), var(--color-secondary))",
-              }}
-            >
-              <Search size={18} className="text-white" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-lg font-bold text-white leading-tight">Cover Art Search</h2>
-              <p className="text-xs text-gray-500 truncate">
-                {provider} · {entryType}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/10 transition-colors shrink-0"
-          >
-            <X size={18} className="text-gray-400" />
-          </button>
-        </div>
-
-        {/* Search row */}
-        <div className="p-4 border-b border-white/10">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void runSearch(query);
-            }}
-            className="flex gap-2"
-          >
+        {/* The search is the subject, so it leads the panel. */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runSearch(query);
+          }}
+          className="flex items-center gap-3 px-5 pt-5"
+        >
+          <label className="ix-search flex-1">
+            <Search size={17} className="shrink-0" aria-hidden="true" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search for cover art"
               placeholder={`Search ${provider || "providers"} for cover art…`}
-              className="flex-1 px-4 py-2.5 rounded-xl border border-white/10 bg-black/30 text-white placeholder-gray-500 themed-field focus:outline-none transition-colors"
+              spellCheck={false}
+              autoComplete="off"
             />
-            <button
-              type="submit"
-              disabled={!query.trim() || status === "loading" || stagingId !== null}
-              className={cn(
-                "flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all",
-                query.trim() && status !== "loading" && stagingId === null
-                  ? "themed-cta text-white hover:scale-[1.02] active:scale-[0.98]"
-                  : "bg-gray-700 text-gray-500 cursor-not-allowed",
-              )}
-            >
-              {status === "loading" ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
-              <span>Search</span>
-            </button>
-          </form>
-        </div>
+          </label>
+          <button
+            type="submit"
+            disabled={!query.trim() || busy}
+            className="bf-submit flex items-center gap-2"
+          >
+            {status === "loading" && <Loader2 size={14} className="spin" />}
+            Search
+          </button>
+          <IndexTabCloseButton onClick={onClose} />
+        </form>
+        <p className="truncate px-6 pt-2.5 text-[12.5px] text-white/40">
+          {provider} · {entryType}
+        </p>
 
         {/* Results */}
-        <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
           {availability === "needs-key" ? (
-            <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center gap-2 py-12 px-6">
-              <AlertCircle size={28} className="text-amber-400" />
-              <p className="text-sm font-medium text-white">
+            <CoverSearchNote tone="amber">
+              <p className="text-[14px] font-semibold text-white">
                 {provider} needs an API key before it can search.
               </p>
-              <p className="text-xs text-gray-500 max-w-md">
+              <p className="max-w-md text-[12.5px] leading-relaxed text-white/45">
                 Add it in Settings → Cover Art.{" "}
                 {provider === "IGDB"
                   ? "IGDB needs a Client ID and Client Secret from a free Twitch developer app."
                   : `${provider} offers a free API key after creating a developer account.`}
               </p>
-            </div>
+            </CoverSearchNote>
           ) : status === "loading" ? (
-            <div className="grid gap-3 items-start grid-cols-3 sm:grid-cols-4 md:grid-cols-6">
-              {Array.from({ length: 12 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="h-44 rounded-lg bg-white/5 border border-white/10 animate-pulse"
-                />
+            <div aria-busy="true" className="grid grid-cols-3 items-start gap-4 sm:grid-cols-4 md:grid-cols-5">
+              {Array.from({ length: 10 }).map((_, index) => (
+                <div key={index}>
+                  <div className="aspect-[2/3] rounded-[12px] bg-white/[0.04] shadow-[0_0_0_1px_rgba(255,255,255,0.06)]" />
+                  <div className="mt-2 h-2.5 w-3/4 rounded-full bg-white/[0.05]" />
+                </div>
               ))}
             </div>
           ) : status === "empty" ? (
-            <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center gap-2 py-12">
-              <ImageOff size={28} className="text-gray-600" />
-              <p className="text-sm text-gray-400">No covers found for “{query.trim()}”.</p>
-              <p className="text-xs text-gray-600">Try a shorter or more exact title.</p>
-            </div>
+            <CoverSearchNote>
+              <p className="text-[14px] font-medium text-white/80">No covers found for “{query.trim()}”.</p>
+              <p className="text-[12.5px] text-white/40">Try a shorter or more exact title.</p>
+            </CoverSearchNote>
           ) : status === "error" ? (
-            <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center gap-2 py-12 px-6">
-              <AlertCircle size={28} className="text-red-400" />
-              <p className="text-sm text-gray-300 max-w-md">{searchError}</p>
-              <button
-                type="button"
-                onClick={() => void runSearch(query)}
-                className="mt-2 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-gray-300 hover:bg-white/10 hover:text-white transition-colors"
-              >
+            <CoverSearchNote tone="red">
+              <p className="max-w-md text-[13.5px] leading-relaxed text-white/75">{searchError}</p>
+              <button type="button" onClick={() => void runSearch(query)} className="ix-pill mt-2">
                 Try again
               </button>
-            </div>
+            </CoverSearchNote>
           ) : status === "idle" ? (
-            <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center gap-2 py-12">
-              <Search size={28} className="text-gray-600" />
-              <p className="text-sm text-gray-400">Type a title and press Search.</p>
-            </div>
+            <CoverSearchNote>
+              <p className="text-[14px] font-medium text-white/60">Type a title and press Search.</p>
+            </CoverSearchNote>
           ) : (
             // Candidates render at their natural aspect ratio — posters
             // portrait, RAWG screenshots wide, album art square — because the
             // media cards themselves are wide object-cover blocks and the
             // picker should preview exactly what will be imported.
-            <div className="grid gap-3 items-start grid-cols-3 sm:grid-cols-4 md:grid-cols-6">
+            <div className="grid grid-cols-3 items-start gap-x-4 gap-y-5 sm:grid-cols-4 md:grid-cols-5">
               {results.map((candidate) => (
                 <button
                   key={candidate.id}
                   type="button"
                   onClick={() => void handlePick(candidate)}
                   disabled={stagingId !== null}
-                  className="group text-left rounded-lg border border-white/10 bg-white/5 overflow-hidden hover:border-primary/60 transition-all disabled:cursor-wait"
+                  className="ix-cover"
                 >
-                  <div className="relative w-full min-h-[120px] flex items-center justify-center overflow-hidden bg-black/20">
+                  <div className="ix-cover-art">
                     <CoverImage
                       path={candidate.thumbnailUrl}
                       alt={candidate.title}
@@ -240,17 +211,15 @@ export function CoverSearchModal({
                       imageClassName="w-full h-auto"
                     />
                     {stagingId === candidate.id && (
-                      <div className="absolute inset-0 z-10 bg-black/60 flex items-center justify-center">
+                      <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/60">
                         <Loader2 size={20} className="spin text-white" />
                       </div>
                     )}
                   </div>
-                  <div className="px-2 py-1.5">
-                    <p className="text-[11px] text-gray-300 truncate">{candidate.title}</p>
-                    {candidate.subtitle && (
-                      <p className="text-[10px] text-gray-500 truncate">{candidate.subtitle}</p>
-                    )}
-                  </div>
+                  <p className="mt-2 truncate text-[12.5px] font-semibold text-white/85">{candidate.title}</p>
+                  {candidate.subtitle && (
+                    <p className="truncate text-[11.5px] text-white/40">{candidate.subtitle}</p>
+                  )}
                 </button>
               ))}
             </div>
@@ -258,21 +227,31 @@ export function CoverSearchModal({
         </div>
 
         {pickError && (
-          <div className="px-6 py-2 border-t border-white/10 bg-red-500/10">
-            <p className="text-xs text-red-400">{pickError}</p>
-          </div>
+          <p role="alert" className="px-6 pb-2 text-[12.5px] text-red-400">
+            {pickError}
+          </p>
         )}
 
-        {/* Footer credit */}
-        <div className="px-6 py-3 border-t border-white/10">
-          <p className="text-[11px] text-gray-600 truncate">
-            {provider === "TMDB"
-              ? "This product uses the TMDB API but is not endorsed or certified by TMDB."
-              : `Cover images provided by ${provider}.`}
-          </p>
-        </div>
-      </div>
+        {/* Credit */}
+        <p className="truncate px-6 pb-4 text-[11px] text-white/30">
+          {provider === "TMDB"
+            ? "This product uses the TMDB API but is not endorsed or certified by TMDB."
+            : `Cover images provided by ${provider}.`}
+        </p>
+      </IndexTabPanel>
     </div>,
     document.body,
+  );
+}
+
+/** A centred message in place of results. */
+function CoverSearchNote({ tone, children }: { tone?: "amber" | "red"; children: ReactNode }) {
+  return (
+    <div className="flex h-full min-h-[280px] flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+      {tone && (
+        <AlertCircle size={22} className={tone === "amber" ? "text-amber-400" : "text-red-400"} />
+      )}
+      {children}
+    </div>
   );
 }

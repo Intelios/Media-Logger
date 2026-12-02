@@ -10,7 +10,7 @@ import { cn } from "../lib/utils_ui";
  * Styles live in index.css (`.index-tab`, `.index-panel`).
  */
 
-export type IndexTabTone = "primary" | "purple" | "amber" | "red" | "sky" | "yellow" | "emerald";
+export type IndexTabTone = "primary" | "purple" | "amber" | "red" | "sky" | "yellow" | "emerald" | "gold";
 
 const TONE_DOT: Record<IndexTabTone, string> = {
   primary: "bg-primary",
@@ -20,6 +20,7 @@ const TONE_DOT: Record<IndexTabTone, string> = {
   sky: "bg-sky-400",
   yellow: "bg-yellow-400",
   emerald: "bg-emerald-400",
+  gold: "bg-[#d6ab5c]",
 };
 
 type IndexTabSize = "compact" | "sheet";

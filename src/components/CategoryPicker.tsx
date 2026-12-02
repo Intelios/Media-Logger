@@ -1,11 +1,12 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Search, X, Plus, Trophy, Check, Layers, UserRound } from "lucide-react";
+import { Search, Plus, Layers, UserRound } from "lucide-react";
 import { awardsLogic, suggestsPersonCredit, type AwardTemplate } from "../lib/awards-logic";
-import { getTypeBadgeStyle, getVisibleEntryTypeOptions } from "../lib/media-config";
+import { getEntryTypeIcon, getTypeAccentHex, getVisibleEntryTypeOptions } from "../lib/media-config";
 import { cn } from "../lib/utils_ui";
 import { useEscapeToClose } from "../lib/useEscapeToClose";
 import { useFocusTrap } from "../lib/useFocusTrap";
+import { IndexTabPanel } from "./IndexTabPanel";
 
 interface CategoryPickerProps {
     isOpen: boolean;
@@ -15,6 +16,11 @@ interface CategoryPickerProps {
     year: number;
 }
 
+/** The Awards gold, for the "General" award type. */
+const AWARD_GOLD = "#d6ab5c";
+
+// Add an award to a year: pick one used in other years, or create a new one.
+// Dressed in the Awards gold rather than the theme colour.
 export function CategoryPicker({
     isOpen,
     onClose,
@@ -74,82 +80,87 @@ export function CategoryPicker({
 
     if (!isOpen) return null;
 
+    const typeOptions = [
+        { value: null as string | null, label: "General", Icon: Layers, color: AWARD_GOLD },
+        ...getVisibleEntryTypeOptions().map(o => ({
+            value: o.value as string | null,
+            label: o.value,
+            Icon: getEntryTypeIcon(o.value),
+            color: getTypeAccentHex(o.value),
+        })),
+    ];
+
     // Portalled to <body> so a parent's `space-y-*` margin can't offset the
     // fixed overlay — see the note in EntryForm.
     return createPortal(
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div ref={modalRef} className="bg-[#1a1a1a] border border-white/10 w-full max-w-lg rounded-2xl shadow-2xl flex flex-col max-h-[70vh]">
-
-                {/* Header */}
-                <div className="p-4 border-b border-white/5 flex items-center gap-3">
-                    <div className="relative flex-1">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+        <div className="bf-overlay fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+            <IndexTabPanel
+                ref={modalRef}
+                tab="Add Award"
+                tone="gold"
+                title={`${year} Awards`}
+                onClose={onClose}
+                className="ix-gold ix-enter w-full max-w-lg"
+                panelClassName="flex max-h-[75vh] flex-col"
+            >
+                <div className="px-5 pt-4">
+                    <label className="ix-search">
+                        <Search size={17} className="shrink-0" aria-hidden="true" />
                         <input
                             autoFocus
-                            className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-10 pr-4 text-white focus:border-amber-500/50 outline-none"
-                            placeholder="Search existing awards..."
+                            aria-label="Search existing awards"
+                            placeholder="Search existing awards…"
                             value={query}
                             onChange={e => setQuery(e.target.value)}
                         />
-                    </div>
-                    <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors">
-                        <X size={20} />
-                    </button>
+                    </label>
                 </div>
 
-                {/* Content */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
-
+                <div className="custom-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto px-5 pb-5 pt-4">
                     {/* Create New Option */}
                     {!showNewInput ? (
                         <button
+                            type="button"
                             onClick={() => setShowNewInput(true)}
-                            className="w-full flex items-center gap-3 p-4 rounded-xl border-2 border-dashed border-amber-500/30 hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group"
+                            className="ix-row is-draft w-full px-4 text-left text-[14px] font-semibold text-[#f0d391] hover:bg-[#d6ab5c]/[0.06]"
                         >
-                            <div className="p-2 rounded-lg bg-gradient-to-br from-amber-500/20 to-yellow-600/20 group-hover:scale-110 transition-transform">
-                                <Plus size={20} className="text-amber-400" />
-                            </div>
-                            <div className="text-left">
-                                <div className="font-semibold text-amber-300">Create New Award</div>
-                                <div className="text-sm text-gray-500">Add a brand new award category</div>
-                            </div>
+                            <Plus size={17} strokeWidth={2.4} className="shrink-0" />
+                            Create New Award
                         </button>
                     ) : (
-                        <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
+                        <div
+                            className="space-y-4 rounded-[16px] p-4"
+                            style={{
+                                background: "rgba(214, 171, 92, 0.05)",
+                                boxShadow: "inset 0 0 0 1px rgba(214, 171, 92, 0.22)",
+                            }}
+                        >
                             <input
                                 autoFocus
                                 type="text"
-                                className="w-full bg-white/5 border border-white/10 rounded-lg p-3 text-white focus:border-amber-500/50 outline-none"
+                                aria-label="New award name"
+                                className="ix-name"
                                 placeholder="Enter new award name..."
                                 value={newName}
                                 onChange={e => handleNameChange(e.target.value)}
                                 onKeyDown={e => e.key === "Enter" && handleCreateNew()}
                             />
-                            <div className="space-y-1.5">
-                                <div className="text-xs font-medium text-gray-500 uppercase tracking-wider">Award type</div>
-                                <div className="flex flex-wrap gap-1.5">
-                                    {[
-                                        { value: null as string | null, label: "General", icon: <Layers size={12} /> },
-                                        ...getVisibleEntryTypeOptions().map(o => ({ value: o.value as string | null, label: o.value, icon: o.icon })),
-                                    ].map(option => {
-                                        const isActive = option.value === newType;
-                                        return (
-                                            <button
-                                                key={option.label}
-                                                type="button"
-                                                onClick={() => setNewType(option.value)}
-                                                className={cn(
-                                                    "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all",
-                                                    isActive
-                                                        ? "bg-amber-500/20 border-amber-500/50 text-amber-300"
-                                                        : "bg-white/5 border-white/10 text-gray-400 hover:border-white/25 hover:text-gray-200"
-                                                )}
-                                            >
-                                                {option.icon}
-                                                {option.label}
-                                            </button>
-                                        );
-                                    })}
+                            <div>
+                                <div className="bf-label">Award type</div>
+                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                    {typeOptions.map(({ value, label, Icon, color }) => (
+                                        <button
+                                            key={label}
+                                            type="button"
+                                            onClick={() => setNewType(value)}
+                                            aria-pressed={value === newType}
+                                            className={cn("ix-chip", value === newType && "is-on")}
+                                            style={{ "--ix-chip": color } as CSSProperties}
+                                        >
+                                            <Icon size={13} strokeWidth={2.2} />
+                                            {label}
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
                             <button
@@ -160,122 +171,88 @@ export function CategoryPicker({
                                     setCreditsPersonTouched(true);
                                     setNewCreditsPerson(on => !on);
                                 }}
-                                className={cn(
-                                    "w-full flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50",
-                                    newCreditsPerson
-                                        ? "border-amber-500/40 bg-amber-500/10"
-                                        : "border-white/10 bg-white/[0.03] hover:border-white/20"
-                                )}
+                                className={cn("ix-switch", newCreditsPerson && "is-on")}
                             >
-                                <UserRound size={16} className={cn("shrink-0", newCreditsPerson ? "text-amber-300" : "text-gray-500")} />
+                                <UserRound size={16} className={cn("shrink-0", newCreditsPerson ? "text-[#f0d391]" : "text-white/40")} />
                                 <span className="min-w-0 flex-1">
-                                    <span className={cn("block text-sm font-medium", newCreditsPerson ? "text-amber-200" : "text-gray-300")}>
+                                    <span className={cn("block text-[13.5px] font-semibold", newCreditsPerson ? "text-[#f5e3b5]" : "text-white/80")}>
                                         Credit a person
                                     </span>
-                                    <span className="block text-xs text-gray-500">
+                                    <span className="block text-[12px] text-white/40">
                                         Name who won it alongside the entry, like the actor for Best Actor
                                     </span>
                                 </span>
-                                <span
-                                    aria-hidden
-                                    className={cn(
-                                        "relative h-5 w-9 shrink-0 rounded-full transition-colors",
-                                        newCreditsPerson ? "bg-amber-500" : "bg-white/15"
-                                    )}
-                                >
-                                    <span
-                                        className={cn(
-                                            "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform",
-                                            newCreditsPerson ? "translate-x-[18px]" : "translate-x-0.5"
-                                        )}
-                                    />
-                                </span>
+                                <span aria-hidden className="ix-switch-track" />
                             </button>
-                            <div className="flex gap-2">
-                                <button
-                                    onClick={() => setShowNewInput(false)}
-                                    className="flex-1 px-4 py-2 rounded-lg text-gray-400 hover:bg-white/5 transition-colors"
-                                >
+                            <div className="flex items-center justify-end gap-2">
+                                <button type="button" onClick={() => setShowNewInput(false)} className="bf-ghost">
                                     Cancel
                                 </button>
-                                <button
-                                    onClick={handleCreateNew}
-                                    disabled={!newName.trim()}
-                                    className="flex-1 px-4 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-600 text-white font-semibold disabled:opacity-50 transition-all"
-                                >
+                                <button type="button" onClick={handleCreateNew} disabled={!newName.trim()} className="bf-submit">
                                     Create
                                 </button>
                             </div>
                         </div>
                     )}
 
-                    {/* Divider */}
                     {templates.length > 0 && (
-                        <div className="flex items-center gap-3 py-2">
-                            <div className="flex-1 h-px bg-white/10" />
-                            <span className="text-xs text-gray-500 uppercase tracking-wider">Or use existing</span>
-                            <div className="flex-1 h-px bg-white/10" />
-                        </div>
+                        <div className="bf-label pb-1 pt-4">Or use existing</div>
                     )}
 
                     {/* Existing Templates */}
                     {filteredTemplates.map(template => {
-                        const typeBadge = template.entry_type ? getTypeBadgeStyle(template.entry_type) : null;
+                        const uses = template.usage_count || 0;
+                        const TypeIcon = template.entry_type ? getEntryTypeIcon(template.entry_type) : null;
                         return (
                             <button
                                 key={template.id}
+                                type="button"
                                 onClick={() => {
                                     onSelectExisting(template.id);
                                     onClose();
                                 }}
-                                className={cn(
-                                    "w-full flex items-center gap-3 p-4 rounded-xl border border-white/10",
-                                    "hover:border-amber-500/30 hover:bg-white/5 transition-all group text-left"
-                                )}
+                                className="ix-row group w-full px-4 py-2.5 text-left"
                             >
-                                <div className="p-2 rounded-lg bg-white/5 group-hover:bg-amber-500/10 transition-colors">
-                                    <Trophy size={18} className="text-gray-400 group-hover:text-amber-400" />
-                                </div>
-                                <div className="flex-1">
-                                    <div className="font-semibold group-hover:text-amber-200 transition-colors">
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-[14px] font-semibold text-white transition-colors group-hover:text-[#f5e3b5]">
                                         {template.name}
-                                    </div>
-                                    <div className="text-sm text-gray-500 flex items-center gap-2">
-                                        <span>Used in {template.usage_count || 0} year{(template.usage_count || 0) !== 1 ? 's' : ''}</span>
-                                        {typeBadge && (
-                                            <span className={cn("inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold text-white", typeBadge.bg)}>
-                                                {typeBadge.icon}
+                                    </span>
+                                    <span className="mt-0.5 flex items-center gap-2.5 text-[12.5px] text-white/40">
+                                        <span>Used in {uses} year{uses !== 1 ? 's' : ''}</span>
+                                        {TypeIcon && template.entry_type && (
+                                            <span
+                                                className="inline-flex items-center gap-1 font-semibold"
+                                                style={{ color: getTypeAccentHex(template.entry_type) }}
+                                            >
+                                                <TypeIcon size={12} strokeWidth={2.2} />
                                                 {template.entry_type}
                                             </span>
                                         )}
                                         {template.credits_person === 1 && (
-                                            <span className="inline-flex items-center gap-1 text-[11px] text-amber-300/80">
-                                                <UserRound size={11} />
+                                            <span className="inline-flex items-center gap-1 text-[#f0d391]/75">
+                                                <UserRound size={12} />
                                                 Credits a person
                                             </span>
                                         )}
-                                    </div>
-                                </div>
-                                <Check size={18} className="text-amber-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                    </span>
+                                </span>
+                                <span className="ix-pill is-accent h-8 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                                    <Plus size={14} strokeWidth={2.4} />
+                                    Add
+                                </span>
                             </button>
                         );
                     })}
 
                     {filteredTemplates.length === 0 && templates.length > 0 && (
-                        <div className="text-center py-8 text-gray-500">
-                            No matching awards found
-                        </div>
+                        <p className="py-8 text-center text-[13.5px] text-white/40">No matching awards found</p>
                     )}
 
                     {templates.length === 0 && (
-                        <div className="text-center py-8 text-gray-500">
-                            <Trophy size={32} className="mx-auto mb-2 text-gray-600" />
-                            <p>No unused awards available</p>
-                            <p className="text-sm">Create a new one above!</p>
-                        </div>
+                        <p className="py-8 text-center text-[13.5px] text-white/40">No unused awards available</p>
                     )}
                 </div>
-            </div>
+            </IndexTabPanel>
         </div>,
         document.body
     );

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Search, X } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { dbService, type EntryCardSummary } from "../../lib/db";
 import { useEscapeToClose } from "../../lib/useEscapeToClose";
 import { useFocusTrap } from "../../lib/useFocusTrap";
 import { cn } from "../../lib/utils_ui";
+import { CoverImage } from "../CoverImage";
+import { IndexTabPanel } from "../IndexTabPanel";
 import { MediaCard } from "../MediaCard";
 import { VirtualizedCardGrid } from "../VirtualizedCardGrid";
 import { castsCardLight } from "../../lib/card-light";
@@ -16,7 +18,12 @@ interface CollectionItemPickerProps {
   onClose: () => void;
   onSubmitSelection: (mediaIds: number[]) => void | Promise<void>;
   excludedIds: number[];
+  /** The collection the titles are added to, shown as the sheet's title. */
+  collectionName?: string;
 }
+
+/** Selected covers shown in the footer before the rest collapse into "+N". */
+const QUEUE_PREVIEW = 12;
 
 // Collections keep the library-card picker independently of the Awards styling.
 export function CollectionItemPicker({
@@ -24,6 +31,7 @@ export function CollectionItemPicker({
   onClose,
   onSubmitSelection,
   excludedIds,
+  collectionName,
 }: CollectionItemPickerProps) {
   const [query, setQuery] = useState("");
   const [allEntries, setAllEntries] = useState<EntryCardSummary[]>([]);
@@ -49,6 +57,8 @@ export function CollectionItemPicker({
     () => allEntries.filter((entry) => !excludedIdSet.has(entry.id)),
     [allEntries, excludedIdSet]
   );
+
+  const entryById = useMemo(() => new Map(allEntries.map((entry) => [entry.id, entry])), [allEntries]);
 
   const results = useMemo(() => {
     const trimmed = query.trim().toLowerCase();
@@ -77,49 +87,37 @@ export function CollectionItemPicker({
 
   if (!isOpen) return null;
 
+  const count = selectedIds.length;
+
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div
+    <div className="bf-overlay fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+      <IndexTabPanel
         ref={modalRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="collection-item-picker-title"
-        className="bg-[#1a1a1a] border border-white/10 w-full max-w-4xl h-[80vh] rounded-2xl shadow-2xl flex flex-col"
+        size="sheet"
+        tab="Add Titles"
+        title={collectionName}
+        onClose={onClose}
+        className="ix-enter-rise h-[85vh] w-full max-w-5xl"
       >
-        <div className="p-4 border-b border-white/5 flex items-center gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+        <div className="px-6 pt-4">
+          <label className="ix-search">
+            <Search size={17} className="shrink-0" aria-hidden="true" />
             <input
               autoFocus
               aria-label="Search your library"
-              className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-10 pr-4 text-white focus:border-primary outline-none"
               placeholder="Search your library to add multiple items..."
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-          </div>
-          <div className="text-right min-w-[140px]">
-            <h2 id="collection-item-picker-title" className="text-sm font-semibold text-white">
-              Add Collection Items
-            </h2>
-            <div className="text-xs text-gray-500">{selectedIds.length} selected</div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-2 hover:bg-white/10 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <X size={20} />
-          </button>
+          </label>
         </div>
 
-        <div ref={resultsScrollRef} className="flex-1 min-h-0 overflow-y-auto p-4 custom-scrollbar">
+        <div ref={resultsScrollRef} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <VirtualizedCardGrid
             items={results}
             getItemKey={getMediaEntryKey}
-            columns={{ base: 2, md: 4 }}
-            gap={16}
+            columns={{ base: 2, md: 4, lg: 5 }}
+            gap={18}
             estimatedRowHeight={340}
             scrollContainerRef={resultsScrollRef}
             ariaLabel="Media search results"
@@ -142,28 +140,17 @@ export function CollectionItemPicker({
                       toggleSelection(entry.id);
                     }
                   }}
-                  className={cn(
-                    "relative cursor-pointer ring-offset-2 ring-offset-[#1a1a1a] rounded-2xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    isSelected ? "ring-2 ring-primary" : "hover:ring-2 hover:ring-primary/60"
-                  )}
+                  className={cn("ix-pick", isSelected && "is-on")}
                 >
                   {/* The selection marker joins the card's own top-left stack so
-                      it never covers the platinum or award chips. */}
+                      it never covers the platinum or award chips. Its number is
+                      the order the titles will be added in. */}
                   <MediaCard
                     entry={entry}
                     imagePriority="auto"
                     topLeftActions={
-                      <div
-                        className={cn(
-                          "flex h-8 w-8 items-center justify-center rounded-full border text-white shadow-lg transition-all",
-                          isSelected ? "border-primary bg-primary" : "border-white/20 bg-black/65"
-                        )}
-                      >
-                        {isSelected ? (
-                          <span className="text-sm font-bold">{selectionIndex + 1}</span>
-                        ) : (
-                          <Plus size={16} />
-                        )}
+                      <div className="ix-pick-mark">
+                        {isSelected ? selectionIndex + 1 : <Plus size={15} strokeWidth={2.4} />}
                       </div>
                     }
                   />
@@ -172,7 +159,7 @@ export function CollectionItemPicker({
             }}
           />
           {results.length === 0 && (
-            <div className="text-center py-20 text-gray-500">
+            <div className="py-20 text-center text-[13.5px] text-white/40">
               {filteredEntries.length === 0 && excludedIds.length > 0
                 ? "All available items are already in this collection"
                 : "No media found"}
@@ -180,21 +167,47 @@ export function CollectionItemPicker({
           )}
         </div>
 
-        <div className="border-t border-white/5 p-4 flex items-center justify-between gap-3">
-          <p className="text-sm text-gray-500">
-            Click multiple cards to queue them in the order you want them added.
-          </p>
+        <div className="flex min-h-[72px] items-center justify-between gap-4 px-6 pb-5 pt-3">
+          {/* The queue, in the order it will be added. Click a cover to drop it. */}
+          <div className="flex min-w-0 items-center gap-1.5">
+            {selectedIds.slice(0, QUEUE_PREVIEW).map((id) => {
+              const entry = entryById.get(id);
+              if (!entry) return null;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => toggleSelection(id)}
+                  aria-label={`Remove ${entry.name} from the selection`}
+                  className="group relative h-[45px] w-[30px] shrink-0 overflow-hidden rounded-[6px] shadow-[0_0_0_1px_rgba(255,255,255,0.12)] transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <CoverImage
+                    path={entry.image_url}
+                    variant="small"
+                    priority="low"
+                    alt=""
+                    containerClassName="absolute inset-0"
+                    imageClassName="h-full w-full object-cover"
+                  />
+                </button>
+              );
+            })}
+            {count > QUEUE_PREVIEW && (
+              <span className="ml-1 text-[12.5px] font-semibold tabular-nums text-white/45">
+                +{count - QUEUE_PREVIEW}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => void handleSubmitSelection()}
-            disabled={selectedIds.length === 0 || isSubmitting}
-            className="px-4 py-2.5 rounded-xl font-semibold text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            style={{ background: "linear-gradient(to right, var(--color-primary), var(--color-secondary))" }}
+            disabled={count === 0 || isSubmitting}
+            className="bf-submit shrink-0"
           >
-            {isSubmitting ? "Adding..." : `Add Items (${selectedIds.length})`}
+            {isSubmitting ? "Adding…" : count > 0 ? `Add ${count} ${count === 1 ? "title" : "titles"}` : "Add titles"}
           </button>
         </div>
-      </div>
+      </IndexTabPanel>
     </div>,
     document.body
   );

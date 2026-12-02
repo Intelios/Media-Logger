@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef, forwardRef } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "framer-motion";
-import { X, Save, GripVertical, ArrowUpDown } from "lucide-react";
+import { GripVertical } from "lucide-react";
 import { DndContext, DragOverlay, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -9,6 +8,8 @@ import { useEscapeToClose } from "../lib/useEscapeToClose";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { CoverImage } from "./CoverImage";
 import { useHoverTooltip, TooltipTitle, TooltipDetail } from "./HoverTooltip";
+import { IndexTabPanel } from "./IndexTabPanel";
+import { cn } from "../lib/utils_ui";
 
 // Generic item type - works with MediaEntry, AwardCategory, or any object with id and name.
 // Covers and era fields are optional: items with an imageUrl show art in the row and the
@@ -27,6 +28,9 @@ interface ReorderModalProps<T extends ReorderItem> {
   onClose: () => void;
   items: T[];
   onSave: (newOrder: T[]) => void;
+  /** The job, shown on the index tab. */
+  tab?: string;
+  /** What is being reordered (a collection's name), shown as the panel's title. */
   title?: string;
   /** Set false to hide the left order rail (e.g. very short lists). Defaults to true. */
   renderRail?: boolean;
@@ -39,9 +43,10 @@ const UNGROUPED_COLOR = "rgba(255,255,255,0.18)";
 function PositionBadge({ index, moved }: { index: number; moved: boolean }) {
   return (
     <span
-      className={`w-7 shrink-0 text-right font-mono text-xs tabular-nums transition-colors ${
-        moved ? "text-primary font-semibold" : "text-gray-500"
-      }`}
+      className={cn(
+        "w-7 shrink-0 text-right text-[12.5px] font-semibold tabular-nums transition-colors",
+        moved ? "text-primary" : "text-white/35"
+      )}
     >
       {index + 1}
     </span>
@@ -60,13 +65,13 @@ function RowContent({ item, index, moved }: { item: ReorderItem; index: number; 
         path={item.imageUrl}
         variant="small"
         priority="low"
-        containerClassName="h-10 w-[26px] shrink-0 rounded-md overflow-hidden bg-white/5"
+        containerClassName="h-[45px] w-[30px] shrink-0 overflow-hidden rounded-[7px] bg-white/5 shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
         imageClassName="h-full w-full object-cover"
       />
 
-      <div className="flex-1 min-w-0">
-        <p className="truncate text-sm font-medium">{item.name}</p>
-        {item.subtitle && <p className="truncate text-xs text-gray-500">{item.subtitle}</p>}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] font-semibold text-white">{item.name}</p>
+        {item.subtitle && <p className="truncate text-[12.5px] text-white/45">{item.subtitle}</p>}
       </div>
 
       {item.eraName && (
@@ -88,15 +93,17 @@ function RowContent({ item, index, moved }: { item: ReorderItem; index: number; 
 
 // A floating clone that follows the cursor during a drag (rendered inside DragOverlay).
 // Pointer-events disabled so it never becomes the drop target itself.
-function RowOverlay({ item }: { item: ReorderItem }) {
+function RowOverlay({ item, index }: { item: ReorderItem; index: number }) {
   return (
-    <div className="pointer-events-none relative flex w-full items-center gap-3 rounded-xl border border-primary/40 bg-[#202020] p-2.5 shadow-xl shadow-primary/25">
-      <span
-        className="absolute inset-y-2 left-0 w-[3px] rounded-full"
-        style={{ background: "linear-gradient(to bottom, var(--color-primary), var(--color-secondary))" }}
-      />
-      <GripVertical size={18} className="shrink-0 text-primary" />
-      <RowContent item={item} index={0} moved={false} />
+    <div
+      className="pointer-events-none flex w-full scale-[1.02] items-center gap-3 rounded-[14px] bg-[#26262a] py-2 pl-2 pr-3"
+      style={{
+        boxShadow:
+          "inset 0 0 0 1.5px color-mix(in srgb, var(--color-primary) 60%, transparent), 0 24px 48px -18px rgba(0, 0, 0, 0.85)",
+      }}
+    >
+      <RowContent item={item} index={index} moved />
+      <GripVertical size={17} className="shrink-0 text-primary" />
     </div>
   );
 }
@@ -118,23 +125,24 @@ const SortableRow = forwardRef<HTMLDivElement, { item: ReorderItem; index: numbe
     position: 'relative' as const,
   };
 
+  // The whole row is the handle: it has nothing else to click.
   return (
     <div
       ref={setRefs}
       style={style}
-      className={`relative flex w-full items-center gap-3 rounded-xl border p-2.5 transition-[background-color,border-color] ${
-        isDragging
-          ? // While the overlay carries the visual, the live row becomes an inert
-            // placeholder that only marks the landing slot — never scales or re-measures.
-            'border-dashed border-primary/40 bg-primary/[0.06] opacity-60'
-          : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08]'
-      }`}
+      {...attributes}
+      {...listeners}
+      aria-label={`${index + 1}. ${item.name}`}
+      className={cn(
+        "ix-row group w-full cursor-grab touch-none py-2 pl-2 pr-3 active:cursor-grabbing",
+        // While the overlay carries the visual, the live row becomes an inert
+        // placeholder that only marks the landing slot — never scales or re-measures.
+        isDragging && "is-draft opacity-60"
+      )}
     >
       <RowContent item={item} index={index} moved={moved} />
 
-      <div {...attributes} {...listeners} className="cursor-grab touch-none text-gray-500 hover:text-primary active:cursor-grabbing">
-        <GripVertical size={18} />
-      </div>
+      <GripVertical size={17} className="shrink-0 text-white/30 transition-colors group-hover:text-white/70" />
     </div>
   );
 });
@@ -155,9 +163,8 @@ function OrderRail({
   const { bindTooltip } = useHoverTooltip();
 
   return (
-    <div className="flex w-14 shrink-0 flex-col overflow-hidden border-r border-white/5 py-4 pl-3 pr-2 md:w-16">
-      <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-wider text-gray-600">Order</p>
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+    <div className="flex w-14 shrink-0 flex-col overflow-hidden py-1 pl-5 pr-1 md:w-16">
+      <div className="flex min-h-0 flex-1 flex-col gap-1">
         {items.map((item, index) => {
           const isOver = overId === item.id;
           const era = item.eraColor;
@@ -180,9 +187,10 @@ function OrderRail({
                   className: "whitespace-nowrap",
                 }
               )}
-              className={`relative w-full min-h-[10px] flex-1 overflow-hidden rounded-md transition-all duration-150 ${
-                isOver ? "ring-2 ring-primary scale-[1.04]" : "opacity-60 hover:opacity-100 hover:scale-[1.04]"
-              }`}
+              className={cn(
+                "relative min-h-[8px] w-full flex-1 overflow-hidden rounded-[5px] transition-[opacity,transform] duration-150",
+                isOver ? "scale-[1.06] ring-2 ring-primary" : "opacity-55 hover:scale-[1.06] hover:opacity-100"
+              )}
               style={{
                 boxShadow: isOver
                   ? "0 0 10px color-mix(in srgb, var(--color-primary) 70%, transparent)"
@@ -224,7 +232,8 @@ export function ReorderModal<T extends ReorderItem>({
   onClose,
   items,
   onSave,
-  title = "Reorder Items",
+  tab = "Reorder",
+  title,
   renderRail = true,
 }: ReorderModalProps<T>) {
   const [orderedItems, setOrderedItems] = useState<T[]>([]);
@@ -238,6 +247,7 @@ export function ReorderModal<T extends ReorderItem>({
   const originalIndex = useMemo(() => new Map<number, number>(), []);
   const modalRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<number, HTMLDivElement>());
+  const backdropPressRef = useRef(false);
 
   useEscapeToClose(isOpen, onClose);
   useFocusTrap(isOpen, modalRef);
@@ -305,56 +315,39 @@ export function ReorderModal<T extends ReorderItem>({
 
   if (!isOpen) return null;
 
+  const activeIndex = activeItem ? orderedItems.indexOf(activeItem) : 0;
+
   // Portalled to <body> so a parent's `space-y-*` margin can't offset the
   // fixed overlay — see the note in EntryForm.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md" onClick={onClose}>
-      <motion.div
+    <div
+      className="bf-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+      onPointerDown={(e) => {
+        backdropPressRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        // Only a click that also started on the backdrop closes: a drag
+        // released outside the panel must not throw the new order away.
+        if (e.target === e.currentTarget && backdropPressRef.current) onClose();
+        backdropPressRef.current = false;
+      }}
+    >
+      <IndexTabPanel
         ref={modalRef}
-        initial={{ opacity: 0, scale: 0.96, y: 8 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 320, damping: 28 }}
+        tab={tab}
+        title={title}
+        onClose={onClose}
         onClick={(e) => e.stopPropagation()}
-        className="glass-surface flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border shadow-2xl"
+        className="ix-enter w-full max-w-3xl"
+        panelClassName="flex max-h-[86vh] flex-col"
       >
-        {/* Header */}
-        <header
-          className="flex items-center gap-3 border-b p-5"
-          style={{
-            borderColor: "var(--color-border-subtle)",
-            background: "linear-gradient(to right, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent)",
-          }}
-        >
-          <div
-            className="shrink-0 rounded-xl p-2.5"
-            style={{
-              background: "linear-gradient(to bottom right, color-mix(in srgb, var(--color-primary) 22%, transparent), color-mix(in srgb, var(--color-secondary) 22%, transparent))",
-              boxShadow: "0 10px 15px -3px color-mix(in srgb, var(--color-primary) 20%, transparent)",
-            }}
-          >
-            <ArrowUpDown size={20} style={{ color: "var(--color-primary)" }} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h3
-              className="bg-clip-text text-xl font-bold text-transparent"
-              style={{ backgroundImage: "linear-gradient(to right, var(--color-primary), var(--color-secondary))" }}
-            >
-              {title}
-            </h3>
-            <p className="mt-0.5 text-xs text-gray-400">{orderedItems.length} {orderedItems.length === 1 ? "item" : "items"}</p>
-          </div>
-          <button onClick={onClose} className="rounded-xl p-2 text-gray-400 transition-colors hover:bg-white/10 hover:text-white">
-            <X size={20} />
-          </button>
-        </header>
-
         {/* Body: order rail + sortable list */}
-        <div className="flex min-h-0 flex-1">
+        <div className="mt-4 flex min-h-0 flex-1">
           {renderRail && orderedItems.length > 1 && (
             <OrderRail items={orderedItems} overId={overId} onJump={jumpTo} />
           )}
 
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-1">
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
@@ -364,7 +357,7 @@ export function ReorderModal<T extends ReorderItem>({
               onDragCancel={handleDragCancel}
             >
               <SortableContext items={orderedItems.map(i => i.id)} strategy={verticalListSortingStrategy}>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   {orderedItems.map((item, index) => (
                     <SortableRow
                       key={item.id}
@@ -379,35 +372,27 @@ export function ReorderModal<T extends ReorderItem>({
 
               {/* Floating clone follows the cursor; the live rows stay measured & inert. */}
               <DragOverlay dropAnimation={null}>
-                {activeItem ? <RowOverlay item={activeItem} /> : null}
+                {activeItem ? <RowOverlay item={activeItem} index={activeIndex} /> : null}
               </DragOverlay>
             </DndContext>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t p-4" style={{ borderColor: "var(--color-border-subtle)" }}>
-          <span className={`text-xs font-medium ${movedCount > 0 ? "text-primary" : "text-gray-600"}`}>
-            {movedCount > 0 ? `${movedCount} moved` : "No changes"}
+        <div className="flex items-center justify-between gap-3 px-5 pb-5 pt-4">
+          <span className="text-[12.5px] font-semibold tabular-nums text-primary">
+            {movedCount > 0 ? `${movedCount} moved` : ""}
           </span>
-          <div className="flex gap-3">
-            <button
-              onClick={onClose}
-              className="rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 font-semibold text-gray-300 transition-colors hover:bg-white/10"
-            >
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className="bf-ghost">
               Cancel
             </button>
-            <button
-              onClick={() => onSave(orderedItems)}
-              disabled={movedCount === 0}
-              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-primary to-purple-500 px-5 py-2.5 font-bold text-white shadow-lg shadow-primary/25 transition-all hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-            >
-              <Save size={18} />
+            <button type="button" onClick={() => onSave(orderedItems)} disabled={movedCount === 0} className="bf-submit">
               Save Order
             </button>
           </div>
         </div>
-      </motion.div>
+      </IndexTabPanel>
     </div>,
     document.body
   );

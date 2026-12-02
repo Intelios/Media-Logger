@@ -372,6 +372,7 @@ export default function CollectionsPage() {
 
         <CollectionItemPicker
           isOpen={pickerOpen}
+          collectionName={selectedCollection.name}
           onClose={() => setPickerOpen(false)}
           excludedIds={items.map((entry) => entry.id)}
           onSubmitSelection={handleAddItems}
@@ -388,11 +389,12 @@ export default function CollectionsPage() {
             eraName: i.era_name,
           }))}
           onSave={handleReorderSave}
-          title="Reorder Collection"
+          title={selectedCollection.name}
         />
 
         <ErasModal
           isOpen={erasOpen}
+          collectionName={selectedCollection.name}
           onClose={() => setErasOpen(false)}
           eras={eras}
           onSave={handleErasSave}
