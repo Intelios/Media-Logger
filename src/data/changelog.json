@@ -1,8 +1,32 @@
 {
-  "generatedAt": "2026-11-03T18:47:28.891Z",
+  "generatedAt": "2026-12-02T19:21:21.353Z",
   "source": "github-releases",
   "repository": "Intelios/Media-Logger",
   "releases": [
+    {
+      "version": "4.6.4",
+      "title": "Media Logger - 4.6.4",
+      "date": "2026-11-21",
+      "body": "- In Awards you can now add names to awards, so if you are doing awards such as 'Best Actor' or 'Best Director' it'll now show up properly integrated into the app, no workarounds needed like before.",
+      "prerelease": false,
+      "url": "https://github.com/Intelios/Media-Logger/releases/tag/4.6.4"
+    },
+    {
+      "version": "4.6.3",
+      "title": "Media Logger - 4.6.3",
+      "date": "2026-11-17",
+      "body": "- Added a new feature to Awards, 'most awarded entries' that show you the entries in your log that got the highest amount of awards.",
+      "prerelease": false,
+      "url": "https://github.com/Intelios/Media-Logger/releases/tag/4.6.3"
+    },
+    {
+      "version": "4.6.2",
+      "title": "Media Logger - 4.6.2",
+      "date": "2026-11-05",
+      "body": "- Scrollbar is now hidden on Dashboard to keep it clean.\n\nBug Fixes:\n- Restored Collection's Picker UI to it's original UI, as it accidently had gotten the Awards Picker UI as they shared the componont. \n- MacOS Only: Fixed Traffic lights poking out of collapsed sidebar.\n- Windows Only: Fixed a issue where scrolling would get stuck and frozen on long pages.",
+      "prerelease": false,
+      "url": "https://github.com/Intelios/Media-Logger/releases/tag/4.6.2"
+    },
     {
       "version": "4.6.1",
       "title": "Media Logger - 4.6.1",
