@@ -51,6 +51,10 @@ export interface SearchFilterSnapshot {
   franchises: string[];
   series: string[];
   scoreRange: { min: number; max: number } | null;
+  /** Years completed picked on Search; carried as an exact year or a range. */
+  years?: number[];
+  /** Search's Replays chip; carried as Replay: Has. */
+  replaysOnly?: boolean;
 }
 
 const isStringArray = (value: unknown): value is string[] =>
@@ -234,6 +238,15 @@ export function applySearchFilters(filters: RandomPickFilters, search: SearchFil
   replaceIncludes('franchises', search.franchises);
   replaceIncludes('series', search.series);
   if (search.scoreRange) next.scoreRange = { ...search.scoreRange };
+  const years = [...new Set(search.years ?? [])].sort((a, b) => a - b);
+  if (years.length === 1) {
+    next = { ...next, yearMode: 'exact', yearExact: years[0] };
+  } else if (years.length > 1 && years[years.length - 1] - years[0] === years.length - 1) {
+    // Only a run of consecutive years is a range; scattered years have no
+    // Random Pick equivalent and are left out rather than widened.
+    next = { ...next, yearMode: 'range', yearFrom: years[0], yearTo: years[years.length - 1] };
+  }
+  if (search.replaysOnly) next.rewatchStatus = 'has';
   if (search.actresses.length > 0) next.actresses = [...search.actresses];
   if (search.directors.length > 0) next.directors = [...search.directors];
   if (search.authors.length > 0) next.authors = [...search.authors];
@@ -244,6 +257,8 @@ export function hasSearchFilters(search: SearchFilterSnapshot | null | undefined
   if (!search) return false;
   return (
     search.scoreRange !== null ||
+    Boolean(search.replaysOnly) ||
+    (search.years?.length ?? 0) > 0 ||
     [search.entryTypes, search.platforms, search.actresses, search.directors, search.authors, search.franchises, search.series]
       .some((values) => values.length > 0)
   );

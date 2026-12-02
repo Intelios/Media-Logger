@@ -14,7 +14,10 @@ export type {
   EntrySearchFilters,
   SearchPageCursor,
   SearchFilterOptions,
+  SearchFacet,
+  SearchFacets,
   RandomPickFilters,
+  RandomPickWallItem,
   RandomPickFilterOptions,
   AutocompleteOptions,
 } from './types';

@@ -82,6 +82,10 @@ struct ImageServiceInner {
     /// hex strings, so this is unbounded on purpose — an entire library of them
     /// is a few tens of kilobytes.
     palettes: Mutex<HashMap<String, CoverPalette>>,
+    /// Display shape (width ÷ height) of each cover's original, keyed by its
+    /// source cache key, so a layout that sets covers at their own shape asks
+    /// the file header once per cover. Trimmed like the source cache.
+    aspects: Mutex<HashMap<String, f32>>,
     /// Resolved cover sources by raw image path, so serving and palette batches
     /// skip re-canonicalizing paths they have already validated. Entries are
     /// validated by a single stat before use and dropped with the data root.
@@ -413,6 +417,7 @@ impl ImageService {
                 in_flight: Mutex::new(HashMap::new()),
                 memory: Mutex::new(EncodedMemoryCache::new(DEFAULT_MEMORY_LIMIT_BYTES)),
                 palettes: Mutex::new(HashMap::new()),
+                aspects: Mutex::new(HashMap::new()),
                 source_cache: Mutex::new(HashMap::new()),
                 staged: Mutex::new(HashMap::new()),
                 disk_entries: AtomicU64::new(0),
@@ -953,6 +958,11 @@ impl ImageService {
             .lock()
             .map_err(|_| "Palette cache lock is unavailable".to_string())?
             .clear();
+        self.inner
+            .aspects
+            .lock()
+            .map_err(|_| "Cover shape cache lock is unavailable".to_string())?
+            .clear();
 
         let derivative_root = self.derivative_root();
         let palette_root = self.palette_root();
@@ -1094,6 +1104,41 @@ impl ImageService {
             .generate_with_slot(configured, derivative_root, prepared, variant)
             .await?;
         Ok(generated.created_new_file)
+    }
+
+    /// Display shape (width ÷ height) of each cover, in request order, for
+    /// layouts that set covers at their own shape (Search's justified wall).
+    /// Read from the file header alone, never a decode, in one blocking round
+    /// trip; a repeat costs one stat. None for a cover that cannot be read, so
+    /// the caller keeps its fallback shape.
+    async fn cover_aspect_ratios(&self, image_paths: Vec<String>) -> Result<Vec<Option<f32>>, String> {
+        let configured = self.configured_root()?;
+        let service = self.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            image_paths
+                .iter()
+                .map(|path| service.cover_aspect_blocking(&configured, path))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|error| format!("Cover shape worker failed: {error}"))
+    }
+
+    fn cover_aspect_blocking(&self, configured: &ConfiguredRoot, image_path: &str) -> Option<f32> {
+        let prepared = self
+            .prepare_source_blocking(configured, image_path, ImageVariant::Original)
+            .ok()?;
+        if let Some(ratio) = self.inner.aspects.lock().ok()?.get(&prepared.cache_key) {
+            return Some(*ratio);
+        }
+        let ratio = display_aspect_ratio(&prepared.source).ok()?;
+        if let Ok(mut aspects) = self.inner.aspects.lock() {
+            if aspects.len() >= SOURCE_CACHE_MAX_ENTRIES {
+                aspects.clear();
+            }
+            aspects.insert(prepared.cache_key, ratio);
+        }
+        Some(ratio)
     }
 
     /// Palettes for a batch of covers. Failures are reported as a `None`
@@ -1987,6 +2032,41 @@ fn decode_image(source: &Path) -> Result<DynamicImage, String> {
         .map_err(|error| format!("Failed to decode cover {}: {error}", source.display()))?;
     decoded.apply_orientation(orientation);
     Ok(decoded)
+}
+
+/// A cover's shape as it is served: width ÷ height after the EXIF orientation
+/// `decode_image` applies, so the ratio matches every derivative. Reads the
+/// header only; the same limits as a decode refuse covers that could never be
+/// served.
+fn display_aspect_ratio(source: &Path) -> Result<f32, String> {
+    let mut reader = ImageReader::open(source)
+        .map_err(|error| format!("Failed to open cover {}: {error}", source.display()))?
+        .with_guessed_format()
+        .map_err(|error| format!("Failed to identify cover {}: {error}", source.display()))?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
+    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
+    limits.max_alloc = Some(MAX_DECODE_ALLOCATION);
+    reader.limits(limits);
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|error| format!("Failed to read cover {}: {error}", source.display()))?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 {
+        return Err(format!("Cover {} has no size", source.display()));
+    }
+    let quarter_turn = matches!(
+        orientation,
+        image::metadata::Orientation::Rotate90
+            | image::metadata::Orientation::Rotate270
+            | image::metadata::Orientation::Rotate90FlipH
+            | image::metadata::Orientation::Rotate270FlipH
+    );
+    let (width, height) = if quarter_turn { (height, width) } else { (width, height) };
+    Ok(width as f32 / height as f32)
 }
 
 fn fast_resize(
@@ -2929,6 +3009,14 @@ pub async fn prewarm_image_cache(
     requests: Vec<PrewarmRequest>,
 ) -> Result<PrewarmResult, String> {
     state.prewarm(requests).await
+}
+
+#[tauri::command]
+pub async fn cover_aspect_ratios(
+    state: State<'_, ImageService>,
+    image_paths: Vec<String>,
+) -> Result<Vec<Option<f32>>, String> {
+    state.cover_aspect_ratios(image_paths).await
 }
 
 #[tauri::command]

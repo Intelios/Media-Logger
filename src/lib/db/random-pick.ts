@@ -3,7 +3,7 @@ import { ADULT_ENTRY_TYPES } from '../media-config';
 import { connect } from './connection';
 import { adultExclusionSql } from './shared';
 import { getDistinctColumnValues } from './distinct-values';
-import type { MediaEntry, RandomPickFilters, RandomPickFilterOptions } from './types';
+import type { MediaEntry, RandomPickFilters, RandomPickFilterOptions, RandomPickWallItem } from './types';
 
 export async function getRandomPickFilterOptions(): Promise<RandomPickFilterOptions> {
   const db = await connect();
@@ -184,21 +184,48 @@ export async function getRandomPickCount(filters: RandomPickFilters): Promise<nu
   return result[0].count;
 }
 
-// Number of candidates dealt by Random Pick. The winner is drawn
-// from this same batch, so every name that flashes by is a genuine candidate
-// from the filtered pool.
-const RANDOM_PICK_POOL_SIZE = 12;
-
 /**
- * A random batch of entries from the filtered pool. The card deal flashes
- * these names and picks the winner from the batch — one query serves both the
- * animation and the result, and the winner is always one of the dealt cards.
+ * The covers on Random Pick's wall, newest first: every match when the pool
+ * fits, otherwise a random `limit` of them. Covers already on the wall that
+ * still match are kept first, so narrowing the filters thins the wall rather
+ * than reshuffling it. Thin rows only.
+ *
+ * The wall is only a picture of the pool: the pick itself comes from
+ * getRandomPickEntry, uniformly over every match, so what happened to be on
+ * the wall never weights the draw.
  */
-export async function getRandomPickCandidates(filters: RandomPickFilters): Promise<MediaEntry[]> {
+export async function getRandomPickWall(
+  filters: RandomPickFilters,
+  limit: number,
+  keepIds: readonly number[] = []
+): Promise<RandomPickWallItem[]> {
   const db = await connect();
   const { whereClause, params } = buildRandomPickWhere(filters);
-  return db.select<MediaEntry[]>(
-    `SELECT * FROM entries ${whereClause} ORDER BY RANDOM() LIMIT ${RANDOM_PICK_POOL_SIZE}`,
+  const cap = Math.max(1, Math.floor(limit));
+  // Ids are integers from our own rows; inlining them keeps the statement
+  // clear of SQLite's bound-parameter limit on a large wall.
+  const keep = keepIds.filter((id) => Number.isSafeInteger(id));
+  const keepFirst = keep.length > 0 ? `CASE WHEN id IN (${keep.join(', ')}) THEN 0 ELSE 1 END, ` : '';
+  return db.select<RandomPickWallItem[]>(
+    `SELECT id, name, image_url, entry_type, completion_date
+     FROM (
+       SELECT id, name, image_url, entry_type, completion_date
+       FROM entries ${whereClause}
+       ORDER BY ${keepFirst}RANDOM()
+       LIMIT ${cap}
+     )
+     ORDER BY completion_date IS NULL, completion_date DESC, id DESC`,
     params
   );
+}
+
+/** One match drawn uniformly from the whole pool, as a full row for the reveal. */
+export async function getRandomPickEntry(filters: RandomPickFilters): Promise<MediaEntry | null> {
+  const db = await connect();
+  const { whereClause, params } = buildRandomPickWhere(filters);
+  const rows = await db.select<MediaEntry[]>(
+    `SELECT * FROM entries ${whereClause} ORDER BY RANDOM() LIMIT 1`,
+    params
+  );
+  return rows[0] ?? null;
 }

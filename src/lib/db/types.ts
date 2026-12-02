@@ -113,6 +113,37 @@ export interface EntrySearchFilters {
   /** Optional inclusive score bounds (0–10). Entries with no score are never matched. */
   scoreMin?: number;
   scoreMax?: number;
+  /** Years completed; matches any listed year. */
+  years?: number[];
+  /** Only logs marked as a replay (`is_rewatch`). */
+  replaysOnly?: boolean;
+}
+
+/** One value a search's matches share, with the newest matching cover for its chip. */
+export interface SearchFacet {
+  value: string;
+  count: number;
+  /** Cover of the most recently completed match with this value; null when none has art. */
+  image: string | null;
+}
+
+/**
+ * What a query's matches break down into, for Search's picture chips. Counted
+ * over the query alone (never the chips themselves), so the row holds still
+ * while chips are toggled.
+ */
+export interface SearchFacets {
+  total: number;
+  entryTypes: SearchFacet[];
+  platforms: SearchFacet[];
+  years: SearchFacet[];
+  franchises: SearchFacet[];
+  series: SearchFacet[];
+  authors: SearchFacet[];
+  directors: SearchFacet[];
+  actresses: SearchFacet[];
+  /** Matches logged as a replay; null when there are none. */
+  replays: SearchFacet | null;
 }
 
 export interface SearchFilterOptions {
@@ -154,6 +185,9 @@ export interface RandomPickFilters {
   directors: string[];
   authors: string[];
 }
+
+/** One cover on Random Pick's wall; the full row is fetched only for the pick. */
+export type RandomPickWallItem = Pick<MediaEntry, 'id' | 'name' | 'image_url' | 'entry_type' | 'completion_date'>;
 
 export interface RandomPickFilterOptions {
   genres: string[];

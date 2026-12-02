@@ -1,6 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { ChevronDown, Minus, Plus, RotateCcw } from "lucide-react";
+import { useMemo, type ReactNode } from "react";
+import { Minus, Plus } from "lucide-react";
 import { cn } from "../../lib/utils_ui";
 import type { ChipState } from "../../lib/random-pick/filters";
 
@@ -64,109 +63,6 @@ export function TriStateChips({ options, include, exclude, onCycle, emptyHint, r
           </button>
         );
       })}
-    </div>
-  );
-}
-
-export function SelectionCounts({ include, exclude }: { include: number; exclude: number }) {
-  if (include === 0 && exclude === 0) return null;
-  return (
-    <span className="flex items-center gap-1">
-      {include > 0 && (
-        <span
-          className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
-          style={{
-            backgroundColor: "color-mix(in srgb, var(--color-primary) 20%, transparent)",
-            color: "var(--color-primary)",
-          }}
-        >
-          +{include}
-        </span>
-      )}
-      {exclude > 0 && (
-        <span className="rounded-full bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-300">
-          −{exclude}
-        </span>
-      )}
-    </span>
-  );
-}
-
-interface TriStateChipSectionProps extends Omit<TriStateChipsProps, "emptyHint"> {
-  label: string;
-  onClear: () => void;
-  defaultOpen?: boolean;
-}
-
-/** Collapsible chip list for the Refine column; keeps long option lists folded away. */
-export function TriStateChipSection({
-  label,
-  options,
-  include,
-  exclude,
-  onCycle,
-  onClear,
-  renderIcon,
-  defaultOpen = false,
-}: TriStateChipSectionProps) {
-  const [isOpen, setIsOpen] = useState(defaultOpen);
-  const selected = include.length + exclude.length;
-
-  return (
-    <div className="overflow-hidden rounded-xl border border-white/5 bg-white/[0.02]">
-      <button
-        type="button"
-        onClick={() => setIsOpen((current) => !current)}
-        aria-expanded={isOpen}
-        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-white/5"
-      >
-        <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-400">
-          {label}
-          <span className="font-medium normal-case tracking-normal text-gray-600">{options.length}</span>
-        </span>
-        <span className="flex items-center gap-2">
-          <SelectionCounts include={include.length} exclude={exclude.length} />
-          <ChevronDown size={14} className={cn("text-gray-500 transition-transform", isOpen && "rotate-180")} />
-        </span>
-      </button>
-      <AnimatePresence initial={false}>
-        {isOpen && (
-          <motion.div
-            key="content"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
-            className="overflow-hidden"
-          >
-            <div className="space-y-2.5 px-3.5 pb-3.5 pt-1">
-              {options.length > 0 && (
-                <div className="flex items-center justify-between gap-3 text-[11px] text-gray-600">
-                  <span>Click to include, again to exclude</span>
-                  {selected > 0 && (
-                    <button
-                      type="button"
-                      onClick={onClear}
-                      className="flex items-center gap-1 text-gray-500 transition-colors hover:text-white"
-                    >
-                      <RotateCcw size={10} />
-                      Clear
-                    </button>
-                  )}
-                </div>
-              )}
-              <TriStateChips
-                options={options}
-                include={include}
-                exclude={exclude}
-                onCycle={onCycle}
-                renderIcon={renderIcon}
-                emptyHint={`No ${label.toLowerCase()} in your library`}
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   getAllReferencedCoverPaths,
   countAdultEntries,
   searchEntriesPaged,
+  getSearchFacets,
   searchEntries,
   getEntriesByYear,
   getEntrySummariesByYear,
@@ -39,7 +40,8 @@ import {
 import {
   getRandomPickFilterOptions,
   getRandomPickCount,
-  getRandomPickCandidates,
+  getRandomPickWall,
+  getRandomPickEntry,
 } from './random-pick';
 import {
   isAvgHistoryEnabled,
@@ -82,6 +84,7 @@ export const dbService = {
   getAllReferencedCoverPaths: timed('query', 'entries:cover-paths', getAllReferencedCoverPaths),
   countAdultEntries: timed('query', 'entries:adult-count', countAdultEntries),
   searchEntriesPaged: timed('query', 'entries:search-page', searchEntriesPaged),
+  getSearchFacets: timed('query', 'entries:search-facets', getSearchFacets),
   searchEntries: timed('query', 'entries:search-legacy', searchEntries),
   getEntriesByYear: timed('query', 'entries:year-detail', getEntriesByYear),
   getEntrySummariesByYear: timed('query', 'entries:year-summary', getEntrySummariesByYear),
@@ -106,7 +109,8 @@ export const dbService = {
   deleteBacklogItem: timed('mutation', 'backlog:delete', deleteBacklogItem),
   getRandomPickFilterOptions: timed('query', 'random:filter-options', getRandomPickFilterOptions),
   getRandomPickCount: timed('query', 'random:count', getRandomPickCount),
-  getRandomPickCandidates: timed('query', 'random:candidates', getRandomPickCandidates),
+  getRandomPickWall: timed('query', 'random:wall', getRandomPickWall),
+  getRandomPickEntry: timed('query', 'random:pick', getRandomPickEntry),
   isAvgHistoryEnabled: timed('query', 'average-history:enabled', isAvgHistoryEnabled),
   setAvgHistoryEnabled: timed('mutation', 'average-history:set-enabled', setAvgHistoryEnabled),
   getAvgHistory: timed('query', 'average-history:points', getAvgHistory),

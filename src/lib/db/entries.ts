@@ -9,6 +9,8 @@ import type {
   EntrySearchFilters,
   MediaEntry,
   PagedResult,
+  SearchFacet,
+  SearchFacets,
   SearchPageCursor,
   StatsEntry,
 } from './types';
@@ -306,6 +308,17 @@ function buildSearchQuery(filters: EntrySearchFilters): SearchQueryParts {
     conditions.push(`(${actressClauses.join(' OR ')})`);
   }
 
+  if (filters.years && filters.years.length > 0) {
+    const placeholders = filters.years.map((year) => {
+      params.push(year);
+      return `$${params.length}`;
+    });
+    conditions.push(`e.year_completed IN (${placeholders.join(', ')})`);
+  }
+  if (filters.replaysOnly) {
+    conditions.push('e.is_rewatch = 1');
+  }
+
   // Unrated entries (review_score IS NULL) never match these comparisons.
   if (filters.scoreMin != null) {
     params.push(filters.scoreMin);
@@ -412,6 +425,116 @@ export async function searchEntriesPaged(
     fetchRows('', [], ENTRY_SEARCH_PAGE_SIZE + 1),
   ]);
   return toResult(rows, countRows[0]?.total ?? 0);
+}
+
+// Columns a search can be narrowed by, each answered by one GROUP BY below.
+const FACET_COLUMNS = [
+  ['entryTypes', 'entry_type'],
+  ['platforms', 'platform'],
+  ['franchises', 'franchise'],
+  ['series', 'series'],
+  ['authors', 'author'],
+  ['directors', 'director'],
+  ['actresses', 'actress'],
+] as const;
+
+/** Separates the sort date from the cover path inside a facet's MAX(). */
+const FACET_PIC_SEPARATOR = String.fromCharCode(31);
+
+/**
+ * What a query's matches break down into — types, platforms, years, people,
+ * replays — each value with its count and the cover of its newest match, for
+ * Search's picture chips. Only the text query and the adult toggle apply: the
+ * chips narrow the results, never the facets, so the row stays put while
+ * they're toggled.
+ *
+ * One statement: the match set is materialised once and each facet is a
+ * GROUP BY over it. A value's cover is MAX(date || sep || path), the newest
+ * dated match that has art. Actresses are stored comma-separated and are
+ * split and merged here.
+ */
+export async function getSearchFacets(query: string): Promise<SearchFacets> {
+  const db = await connect();
+  const { fromClause, whereClause, params } = buildSearchQuery({
+    query,
+    entryTypes: [],
+    platforms: [],
+    actresses: [],
+    directors: [],
+    authors: [],
+    franchises: [],
+    series: [],
+  });
+  const pic = `CASE WHEN e.image_url IS NOT NULL AND e.image_url <> ''
+    THEN COALESCE(e.completion_date, '') || char(31) || e.image_url END`;
+  const branches = [
+    ...FACET_COLUMNS.map(([facet, column]) =>
+      `SELECT '${facet}' AS facet, ${column} AS value, COUNT(*) AS count, MAX(pic) AS pic
+       FROM m WHERE ${column} IS NOT NULL AND TRIM(${column}) <> '' GROUP BY ${column}`),
+    `SELECT 'years' AS facet, CAST(year_completed AS TEXT) AS value, COUNT(*) AS count, MAX(pic) AS pic
+     FROM m WHERE year_completed IS NOT NULL GROUP BY year_completed`,
+    `SELECT 'replays' AS facet, 'replays' AS value, COUNT(*) AS count, MAX(pic) AS pic
+     FROM m WHERE is_rewatch = 1 HAVING COUNT(*) > 0`,
+    `SELECT 'total' AS facet, 'total' AS value, COUNT(*) AS count, NULL AS pic FROM m`,
+  ];
+  const rows = await db.select<Array<{ facet: string; value: string; count: number; pic: string | null }>>(
+    `WITH m AS MATERIALIZED (
+       SELECT e.entry_type, e.platform, e.franchise, e.series, e.author, e.director, e.actress,
+              e.year_completed, e.is_rewatch, ${pic} AS pic
+       FROM ${fromClause}
+       ${whereClause}
+     )
+     ${branches.join('\nUNION ALL\n')}`,
+    params,
+  );
+
+  const image = (packed: string | null) => {
+    if (!packed) return null;
+    const at = packed.indexOf(FACET_PIC_SEPARATOR);
+    return at >= 0 ? packed.slice(at + 1) : packed;
+  };
+  const newer = (a: string | null, b: string | null) => ((a ?? '') >= (b ?? '') ? a : b);
+
+  const facets: SearchFacets = {
+    total: 0,
+    entryTypes: [],
+    platforms: [],
+    years: [],
+    franchises: [],
+    series: [],
+    authors: [],
+    directors: [],
+    actresses: [],
+    replays: null,
+  };
+  const listFacets = facets as unknown as Record<string, SearchFacet[]>;
+  const actresses = new Map<string, { count: number; pic: string | null }>();
+  for (const row of rows) {
+    if (row.facet === 'total') {
+      facets.total = row.count;
+    } else if (row.facet === 'replays') {
+      facets.replays = { value: 'replays', count: row.count, image: image(row.pic) };
+    } else if (row.facet === 'actresses') {
+      for (const name of row.value.split(',').map((part) => part.trim()).filter(Boolean)) {
+        const current = actresses.get(name);
+        actresses.set(name, {
+          count: (current?.count ?? 0) + row.count,
+          pic: current ? newer(current.pic, row.pic) : row.pic,
+        });
+      }
+    } else if (Array.isArray(listFacets[row.facet])) {
+      listFacets[row.facet].push({ value: row.value, count: row.count, image: image(row.pic) });
+    }
+  }
+  facets.actresses = [...actresses].map(([value, { count, pic }]) => ({ value, count, image: image(pic) }));
+
+  const byCount = (a: SearchFacet, b: SearchFacet) =>
+    b.count - a.count || a.value.localeCompare(b.value, undefined, { sensitivity: 'base' });
+  for (const key of ['entryTypes', 'platforms', 'franchises', 'series', 'authors', 'directors', 'actresses'] as const) {
+    facets[key].sort(byCount);
+  }
+  facets.years.sort((a, b) => Number(b.value) - Number(a.value));
+  return facets;
 }
 
 /**

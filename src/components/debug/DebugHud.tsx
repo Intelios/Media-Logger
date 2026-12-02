@@ -115,7 +115,9 @@ export default function DebugHud() {
     const cache = queryClient.getQueryCache();
     setCachedQueryCount(cache.getAll().length);
     return cache.subscribe(() => {
-      setCachedQueryCount(cache.getAll().length);
+      // A page's useQuery adds its query while that page renders; counting
+      // synchronously would set this component's state mid-render.
+      queueMicrotask(() => setCachedQueryCount(cache.getAll().length));
     });
   }, []);
 

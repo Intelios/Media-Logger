@@ -36,6 +36,9 @@ export const mediaQueryKeys = {
   // restore) refreshes it.
   backlogInProgressCount: () => ["media-logger", "backlog", ...mediaQueryKeys.scope(), "in-progress-count"] as const,
   search: (filters: object, page: number) => ["media-logger", "entries", ...mediaQueryKeys.scope(), "search", filters, page] as const,
+  // The picture chips' breakdown of a query's matches. Under `entries`, so any
+  // entry write refreshes it alongside the results.
+  searchFacets: (query: string) => ["media-logger", "entries", ...mediaQueryKeys.scope(), "search-facets", query] as const,
 };
 
 function getDatabaseGenerationKey(): string {
