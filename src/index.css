@@ -7234,25 +7234,51 @@ button.reel-add:hover {
    tint would darken flat pages' corners. Thin the page tint underneath by the
    same amount: over a flat page the two stack back to the plain tint, over
    art the corner still fades. Stops are solved for the Clear tint's 0.56
-   alpha (ThemeContext getGlassColors): 1 - 0.44 / (1 - 0.56 * corner). */
+   alpha (ThemeContext getGlassColors): 1 - 0.44 / (1 - 0.56 * corner).
+
+   The thinning is a mask of two full-size gradients, intersected, not two
+   half-height background tiles: at an odd or fractional page height (a
+   Windows title bar and taskbar, display scaling) the tiles didn't meet, and
+   the backdrop showed through as a line across the middle of the page. This
+   masks the static tint layer, never the scroll area, so scrolling composites
+   as before. */
 [data-glass-style="clear"] .page-tint {
-  background:
+  -webkit-mask-image:
     radial-gradient(
       var(--pc-rx) var(--pc-ry) at 0 0,
       transparent 0%,
-      color-mix(in srgb, var(--color-background) 29%, transparent) 35%,
-      color-mix(in srgb, var(--color-background) 74%, transparent) 60%,
-      color-mix(in srgb, var(--color-background) 93%, transparent) 80%,
-      var(--color-background) 100%
-    ) top / 100% 50% no-repeat,
+      rgb(0 0 0 / 0.29) 35%,
+      rgb(0 0 0 / 0.74) 60%,
+      rgb(0 0 0 / 0.93) 80%,
+      #000 100%
+    ),
     radial-gradient(
       var(--pc-rx) var(--pc-ry) at 0 100%,
       transparent 0%,
-      color-mix(in srgb, var(--color-background) 29%, transparent) 35%,
-      color-mix(in srgb, var(--color-background) 74%, transparent) 60%,
-      color-mix(in srgb, var(--color-background) 93%, transparent) 80%,
-      var(--color-background) 100%
-    ) bottom / 100% 50% no-repeat;
+      rgb(0 0 0 / 0.29) 35%,
+      rgb(0 0 0 / 0.74) 60%,
+      rgb(0 0 0 / 0.93) 80%,
+      #000 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(
+      var(--pc-rx) var(--pc-ry) at 0 0,
+      transparent 0%,
+      rgb(0 0 0 / 0.29) 35%,
+      rgb(0 0 0 / 0.74) 60%,
+      rgb(0 0 0 / 0.93) 80%,
+      #000 100%
+    ),
+    radial-gradient(
+      var(--pc-rx) var(--pc-ry) at 0 100%,
+      transparent 0%,
+      rgb(0 0 0 / 0.29) 35%,
+      rgb(0 0 0 / 0.74) 60%,
+      rgb(0 0 0 / 0.93) 80%,
+      #000 100%
+    );
+  mask-composite: intersect;
 }
 
 /* Only while the width animates: the incoming layout is wider than the pane
