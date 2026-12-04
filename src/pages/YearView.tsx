@@ -7,7 +7,7 @@ import { MediaCard, type MediaAward } from "../components/MediaCard";
 import { EntryForm } from "../components/EntryForm";
 import { ExpansionsModal } from "../components/ExpansionsModal";
 import { YearViewToolbar, YEAR_SORT_OPTIONS, type StatusFilter, type StatusKey, type YearSort } from "../components/YearViewToolbar";
-import { VirtualizedCardGrid, type VirtualizedCardGridHandle } from "../components/VirtualizedCardGrid";
+import { POSTER_MAX_ITEM_WIDTH, VirtualizedCardGrid, type VirtualizedCardGridHandle } from "../components/VirtualizedCardGrid";
 import { castsCardLight } from "../lib/card-light";
 import { reportMutationError } from "../components/MutationErrorToast";
 import { mediaQueryKeys, queryClient } from "../lib/query-client";
@@ -515,6 +515,7 @@ export default function YearView() {
           getItemKey={(entry) => entry.id}
           columns={{ base: 1, sm: 2, md: 3, lg: 4, xl: 5 }}
           gap={24}
+          maxItemWidth={POSTER_MAX_ITEM_WIDTH}
           estimatedRowHeight={420}
           highlightedKey={highlightedId}
           highlightClassName="rounded-2xl ring-4 ring-amber-400 ring-offset-2 ring-offset-gray-900 animate-pulse"

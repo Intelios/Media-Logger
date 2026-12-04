@@ -10,7 +10,7 @@ import { useOptionalMainScrollContainer } from '../../lib/scroll-container';
 import { cn } from '../../lib/utils_ui';
 import { CoverFramingDialog } from '../CoverFramingDialog';
 import { MediaCard, type MediaAward } from '../MediaCard';
-import { VirtualizedCardGrid } from '../VirtualizedCardGrid';
+import { POSTER_MAX_ITEM_WIDTH, VirtualizedCardGrid } from '../VirtualizedCardGrid';
 import { ProfileAwardsDialog } from './ProfileAwardsDialog';
 import { ProfileMenu, useMenuAnchor, type ProfileMenuItem } from './ProfileCards';
 import { ProfileEmblem, ProfileStage } from './ProfileStage';
@@ -330,6 +330,7 @@ export function ProfileDetailView({
               getItemKey={getMediaEntryKey}
               columns={COLLECTION_COLUMNS}
               gap={16}
+              maxItemWidth={POSTER_MAX_ITEM_WIDTH}
               estimatedRowHeight={420}
               ariaLabel={`${profile.name} collection`}
               lightSource={castsCardLight}

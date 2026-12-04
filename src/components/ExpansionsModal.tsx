@@ -4,7 +4,7 @@ import { Puzzle } from "lucide-react";
 import { dbService, type EntryCardSummary, type MediaEntry } from "../lib/db";
 import { MediaCard } from "./MediaCard";
 import { EntryForm } from "./EntryForm";
-import { VirtualizedCardGrid } from "./VirtualizedCardGrid";
+import { POSTER_MAX_ITEM_WIDTH, VirtualizedCardGrid } from "./VirtualizedCardGrid";
 import { IndexTabPanel } from "./IndexTabPanel";
 import { castsCardLight } from "../lib/card-light";
 import { useEscapeToClose } from "../lib/useEscapeToClose";
@@ -119,6 +119,7 @@ export function ExpansionsModal({
               getItemKey={(entry) => entry.id}
               columns={{ base: 1, sm: 2, md: 3, lg: 4, xl: 5, '2xl': 6 }}
               gap={24}
+              maxItemWidth={POSTER_MAX_ITEM_WIDTH}
               estimatedRowHeight={420}
               scrollContainerRef={scrollRef}
               ariaLabel={`Expansions for ${parentName}`}

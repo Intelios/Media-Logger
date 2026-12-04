@@ -25,6 +25,10 @@ import { cn } from "../lib/utils_ui";
 export const DEFAULT_GRID_VIRTUALIZATION_THRESHOLD = 80;
 export const DEFAULT_GRID_OVERSCAN_ROWS = 2;
 export const DEFAULT_GRID_END_THRESHOLD_ROWS = 2;
+/** The widest a poster card grows before its grid adds a column. Just over a
+ *  1080p window's card, so laptop and 1080p layouts keep their column counts
+ *  while wider windows get more cards rather than bigger ones. */
+export const POSTER_MAX_ITEM_WIDTH = 320;
 
 export interface ResponsiveGridColumns {
   base: number;
@@ -78,6 +82,11 @@ export interface VirtualizedCardGridProps<T> {
    *  then gets the directions of its lit neighbours through CardLightContext.
    *  Pass a stable function: the sources are recomputed when it changes. */
   lightSource?: (item: T) => boolean;
+  /** The widest an item may grow. Measured against the grid's own width, so a
+   *  wide window gets more columns instead of bigger items; `columns` still
+   *  sets the minimum count. Aspect-locked cards need this, since their height
+   *  grows with their width. */
+  maxItemWidth?: number;
 }
 
 interface GridRow {
@@ -145,6 +154,68 @@ function resolveColumnCount(tier: number, columns: ResponsiveGridColumns): numbe
 export function useResponsiveColumnCount(columns: ResponsiveGridColumns): number {
   const tier = useSyncExternalStore(subscribeToBreakpoints, getBreakpointTier);
   return resolveColumnCount(tier, columns);
+}
+
+// The fewest columns that keep every item at or under maxItemWidth.
+function cappedColumnCount(width: number, gap: number, maxItemWidth: number): number {
+  if (!(width > 0)) return 1;
+  return Math.max(1, Math.ceil((width + gap) / (maxItemWidth + gap)));
+}
+
+// The last capped count each width cap resolved to. Virtualized rows are keyed
+// by column count, so a wrong first guess would remount the first rows of cards
+// on every page load; moving between pages of the same grid guesses right.
+const lastCappedColumnCount = new Map<string, number>();
+
+// Columns the width cap requires, from the grid's own width rather than the
+// viewport's. 0 when there is no cap. State changes only when the count does,
+// so resizing (or the sidebar's collapse animation) re-renders the grid when a
+// column boundary is crossed, not on every pixel.
+function useCappedColumnCount(
+  rootRef: RefObject<HTMLDivElement | null>,
+  maxItemWidth: number | undefined,
+  gap: number,
+  remeasureKey: unknown,
+): number {
+  const cap = maxItemWidth !== undefined && Number.isFinite(maxItemWidth) && maxItemWidth > 0
+    ? maxItemWidth
+    : null;
+  const cacheKey = cap === null ? null : `${cap}:${gap}`;
+  const [count, setCount] = useState(() =>
+    cacheKey === null ? 0 : lastCappedColumnCount.get(cacheKey) ?? 0,
+  );
+  const countRef = useRef(count);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (cap === null || cacheKey === null || !root) return;
+
+    const apply = (width: number) => {
+      if (!(width > 0)) return; // hidden: keep the last count
+      const next = cappedColumnCount(width, gap, cap);
+      lastCappedColumnCount.set(cacheKey, next);
+      if (next === countRef.current) return;
+      countRef.current = next;
+      setCount(next);
+    };
+
+    // Read now so the first paint already has the right count.
+    const style = window.getComputedStyle(root);
+    apply(
+      root.clientWidth
+        - (Number.parseFloat(style.paddingLeft) || 0)
+        - (Number.parseFloat(style.paddingRight) || 0),
+    );
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) apply(entry.contentRect.width);
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [cacheKey, cap, gap, remeasureKey, rootRef]);
+
+  return cap === null ? 0 : count;
 }
 
 function keyToken(key: Key): string {
@@ -215,12 +286,13 @@ function VirtualizedCardGridInner<T>(
     endReachedThresholdRows = DEFAULT_GRID_END_THRESHOLD_ROWS,
     ariaLabel,
     lightSource,
+    maxItemWidth,
   }: VirtualizedCardGridProps<T>,
   forwardedRef: Ref<VirtualizedCardGridHandle>,
 ) {
   const mainScrollContainer = useOptionalMainScrollContainer();
   const debugVisualFlags = useDebugVisualFlags();
-  const columnCount = useResponsiveColumnCount(columns);
+  const breakpointColumnCount = useResponsiveColumnCount(columns);
   const normalizedGap = Number.isFinite(gap) ? Math.max(0, gap) : 24;
   const normalizedEstimatedRowHeight = Number.isFinite(estimatedRowHeight)
     ? Math.max(1, estimatedRowHeight)
@@ -234,6 +306,10 @@ function VirtualizedCardGridInner<T>(
   const hasScrollContainer = Boolean(scrollContainerRef || mainScrollContainer);
   const shouldVirtualize = hasScrollContainer && items.length >= virtualizeAt;
   const rootRef = useRef<HTMLDivElement>(null);
+  // The two branches below render different root elements, so the width is
+  // re-read when the grid switches between them.
+  const cappedColumns = useCappedColumnCount(rootRef, maxItemWidth, normalizedGap, shouldVirtualize);
+  const columnCount = Math.max(breakpointColumnCount, cappedColumns);
   const normalItemRefs = useRef(new Map<number, HTMLDivElement>());
   const lastEndReachedSignature = useRef<string | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);

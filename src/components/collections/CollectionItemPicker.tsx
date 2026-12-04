@@ -8,7 +8,7 @@ import { cn } from "../../lib/utils_ui";
 import { CoverImage } from "../CoverImage";
 import { IndexTabPanel } from "../IndexTabPanel";
 import { MediaCard } from "../MediaCard";
-import { VirtualizedCardGrid } from "../VirtualizedCardGrid";
+import { POSTER_MAX_ITEM_WIDTH, VirtualizedCardGrid } from "../VirtualizedCardGrid";
 import { castsCardLight } from "../../lib/card-light";
 
 const getMediaEntryKey = (entry: EntryCardSummary) => entry.id;
@@ -118,6 +118,7 @@ export function CollectionItemPicker({
             getItemKey={getMediaEntryKey}
             columns={{ base: 2, md: 4, lg: 5 }}
             gap={18}
+            maxItemWidth={POSTER_MAX_ITEM_WIDTH}
             estimatedRowHeight={340}
             scrollContainerRef={resultsScrollRef}
             ariaLabel="Media search results"

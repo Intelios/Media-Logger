@@ -7,7 +7,7 @@ import { EntryForm } from "./EntryForm";
 import { dbService } from "../lib/db";
 import { useEscapeToClose } from "../lib/useEscapeToClose";
 import { useFocusTrap } from "../lib/useFocusTrap";
-import { VirtualizedCardGrid } from "./VirtualizedCardGrid";
+import { POSTER_MAX_ITEM_WIDTH, VirtualizedCardGrid } from "./VirtualizedCardGrid";
 import { IndexTabPanel } from "./IndexTabPanel";
 import { castsCardLight } from "../lib/card-light";
 import { reportMutationError } from "./MutationErrorToast";
@@ -99,6 +99,7 @@ export function StatsEntriesModal({ isOpen, onClose, tab, title, entries, isLoad
                             getItemKey={(entry) => entry.id}
                             columns={{ base: 1, sm: 2, md: 3, lg: 4, xl: 5, '2xl': 6 }}
                             gap={24}
+                            maxItemWidth={POSTER_MAX_ITEM_WIDTH}
                             estimatedRowHeight={420}
                             scrollContainerRef={scrollRef}
                             ariaLabel={`${tab}: ${title}`}
