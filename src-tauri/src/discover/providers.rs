@@ -1061,9 +1061,84 @@ query ($id: Int) {
         .and_then(anilist_media_to_catalog))
 }
 
-async fn discover_anilist(
-    state: &CoverSearchState,
+fn normalize_anilist_genre(raw: &str) -> String {
+    let trimmed = raw.trim();
+    match trimmed.to_ascii_lowercase().as_str() {
+        "action" => "Action".into(),
+        "adventure" => "Adventure".into(),
+        "comedy" => "Comedy".into(),
+        "drama" => "Drama".into(),
+        "ecchi" => "Ecchi".into(),
+        "fantasy" => "Fantasy".into(),
+        "horror" => "Horror".into(),
+        "mahou shoujo" | "magical girl" => "Mahou Shoujo".into(),
+        "mecha" => "Mecha".into(),
+        "music" => "Music".into(),
+        "mystery" => "Mystery".into(),
+        "psychological" | "psychological thriller" => "Psychological".into(),
+        "romance" => "Romance".into(),
+        "sci-fi" | "scifi" | "science fiction" => "Sci-Fi".into(),
+        "slice of life" => "Slice of Life".into(),
+        "sports" => "Sports".into(),
+        "supernatural" => "Supernatural".into(),
+        "thriller" => "Thriller".into(),
+        _ => trimmed.to_string(),
+    }
+}
+
+fn build_anilist_discover_vars(
     query: &CatalogDiscoverQuery,
+    include_genre: bool,
+    include_tag: bool,
+    fallback_search: Option<&str>,
+) -> serde_json::Value {
+    let mut map = serde_json::Map::new();
+    let search = query
+        .text
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| fallback_search.map(str::trim).filter(|s| !s.is_empty()));
+    if let Some(s) = search {
+        map.insert("search".into(), serde_json::Value::String(s.to_string()));
+    }
+    if include_genre
+        && let Some(g) = query.genre.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    {
+        map.insert(
+            "genre".into(),
+            serde_json::Value::String(normalize_anilist_genre(g)),
+        );
+    }
+    if include_tag
+        && let Some(t) = query.tag.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    {
+        map.insert("tag".into(), serde_json::Value::String(t.to_string()));
+    }
+    if let Some(y) = query.year_min.filter(|&y| (1900..=2100).contains(&y)) {
+        // AniList FuzzyDateInt requires valid YYYYMMDD (0101, not 0000).
+        map.insert("yearMin".into(), serde_json::json!(y * 10000 + 101));
+    }
+    if let Some(y) = query.year_max.filter(|&y| (1900..=2100).contains(&y)) {
+        map.insert("yearMax".into(), serde_json::json!(y * 10000 + 1231));
+    }
+    if let Some(r) = query.min_rating.filter(|v| v.is_finite() && *v > 0.0) {
+        let scaled = if r > 10.0 {
+            r.round() as i32
+        } else {
+            (r * 10.0).round() as i32
+        };
+        map.insert("scoreMin".into(), serde_json::json!(scaled.clamp(1, 99)));
+    }
+    if let Some(p) = query.max_popularity.filter(|&p| p > 0) {
+        map.insert("popMax".into(), serde_json::json!(p));
+    }
+    serde_json::Value::Object(map)
+}
+
+async fn run_anilist_discover(
+    state: &CoverSearchState,
+    vars: serde_json::Value,
 ) -> Result<Vec<CatalogItem>, String> {
     let graphql = "\
 query ($search: String, $genre: String, $tag: String, $yearMin: FuzzyDateInt, $yearMax: FuzzyDateInt, $scoreMin: Int, $popMax: Int) {
@@ -1094,15 +1169,6 @@ query ($search: String, $genre: String, $tag: String, $yearMin: FuzzyDateInt, $y
     }
   }
 }";
-    let vars = serde_json::json!({
-        "search": query.text.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-        "genre": query.genre.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-        "tag": query.tag.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-        "yearMin": query.year_min.map(|y| y * 10000),
-        "yearMax": query.year_max.map(|y| y * 10000 + 1231),
-        "scoreMin": query.min_rating.map(|r| (r * 10.0).round() as i32),
-        "popMax": query.max_popularity.filter(|&p| p > 0),
-    });
     let body = serde_json::json!({ "query": graphql, "variables": vars });
     let payload: AnilistPageResponse = fetch_json(state, "AniList", |client| {
         client.post("https://graphql.anilist.co").json(&body)
@@ -1116,6 +1182,46 @@ query ($search: String, $genre: String, $tag: String, $yearMin: FuzzyDateInt, $y
         .filter(|m| !m.is_adult.unwrap_or(false))
         .filter_map(anilist_media_to_catalog)
         .collect())
+}
+
+async fn discover_anilist(
+    state: &CoverSearchState,
+    query: &CatalogDiscoverQuery,
+) -> Result<Vec<CatalogItem>, String> {
+    let has_tag = query
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    let has_genre = query
+        .genre
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+
+    let primary_vars = build_anilist_discover_vars(query, true, true, None);
+    match run_anilist_discover(state, primary_vars).await {
+        Ok(items) => Ok(items),
+        Err(first_err) => {
+            // AniList rejects non-canonical tag or genre names with HTTP 400.
+            // Relax tag first, then genre, so callers get real candidates instead of 400s.
+            if has_tag {
+                let no_tag_vars = build_anilist_discover_vars(query, true, false, None);
+                if let Ok(items) = run_anilist_discover(state, no_tag_vars).await {
+                    return Ok(items);
+                }
+            }
+            if has_genre {
+                let fallback_search = query.tag.as_deref().or(query.genre.as_deref());
+                let relaxed_vars =
+                    build_anilist_discover_vars(query, false, false, fallback_search);
+                if let Ok(items) = run_anilist_discover(state, relaxed_vars).await {
+                    return Ok(items);
+                }
+            }
+            Err(first_err)
+        }
+    }
 }
 
 fn anilist_media_to_catalog(media: AnilistMediaItem) -> Option<CatalogItem> {
@@ -1810,5 +1916,31 @@ mod tests {
             search_query_candidates(&seed("The Perfect Neighbour")),
             vec!["The Perfect Neighbour", "The Perfect Neighbor"]
         );
+    }
+
+    #[test]
+    fn builds_valid_anilist_fuzzy_dates_and_genres() {
+        let query = CatalogDiscoverQuery {
+            entry_type: "Anime".into(),
+            genre: Some("science fiction".into()),
+            tag: Some("Time Loop".into()),
+            year_min: Some(2015),
+            year_max: Some(2024),
+            min_rating: Some(7.8),
+            max_popularity: Some(50_000),
+            ..Default::default()
+        };
+        let vars = build_anilist_discover_vars(&query, true, true, None);
+        assert_eq!(vars["genre"], "Sci-Fi");
+        assert_eq!(vars["tag"], "Time Loop");
+        assert_eq!(vars["yearMin"], 20150101);
+        assert_eq!(vars["yearMax"], 20241231);
+        assert_eq!(vars["scoreMin"], 78);
+        assert_eq!(vars["popMax"], 50_000);
+        assert!(vars.get("search").is_none());
+
+        let no_tag = build_anilist_discover_vars(&query, true, false, None);
+        assert!(no_tag.get("tag").is_none());
+        assert_eq!(no_tag["genre"], "Sci-Fi");
     }
 }

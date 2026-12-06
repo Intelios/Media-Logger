@@ -73,7 +73,8 @@ html.animations-paused :is(
   .animate-bounce,
   .spin,
   .review-kenburns,
-  .home-marquee-drift
+  .home-marquee-drift,
+  .ds-typing-dot
 ) {
   animation-play-state: paused !important;
 }
@@ -9653,36 +9654,24 @@ button.reel-add:hover {
 }
 
 
-/* ── Discover Page & AI Side Drawer ────────────────────────────────────────── */
+/* ── Discover Page & iMessage-Style AI Side Sheet ──────────────────────────── */
 
 .ds-shell {
   display: flex;
   align-items: flex-start;
-  gap: 20px;
-  max-width: 1680px;
+  gap: 24px;
+  max-width: 1720px;
   margin: 0 auto;
-  padding: 4px 4px 48px;
+  padding: 0 0 48px;
 }
 
 .ds-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-}
-
-.ds-header-icon {
-  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--color-primary, #3b82f6) 18%, rgba(255, 255, 255, 0.04));
-  border: 1px solid color-mix(in srgb, var(--color-primary, #3b82f6) 35%, rgba(255, 255, 255, 0.08));
-  color: var(--color-primary, #60a5fa);
+  justify-content: space-between;
+  gap: 14px 20px;
+  margin-bottom: 14px;
 }
 
 .ds-count-badge {
@@ -9693,426 +9682,205 @@ button.reel-add:hover {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: #fff;
 }
 
-.ds-ai-toggle {
+.ds-pill-btn {
   display: inline-flex;
+  height: 36px;
   align-items: center;
   gap: 7px;
-  height: 34px;
-  padding: 0 13px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--color-primary, #3b82f6) 42%, rgba(255, 255, 255, 0.12));
-  background: color-mix(in srgb, var(--color-primary, #3b82f6) 16%, rgba(255, 255, 255, 0.04));
-  color: #fff;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
+  color: #e5e5ea;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease;
+  transition: background 0.18s ease, color 0.18s ease;
 }
 
-.ds-ai-toggle:hover,
-.ds-ai-toggle.is-active {
-  background: color-mix(in srgb, var(--color-primary, #3b82f6) 28%, rgba(255, 255, 255, 0.06));
-  border-color: color-mix(in srgb, var(--color-primary, #3b82f6) 65%, rgba(255, 255, 255, 0.18));
+.ds-pill-btn.is-compact {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.ds-pill-btn:hover:not(:disabled),
+.ds-pill-btn.is-open {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ds-pill-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ds-round-btn {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  color: #e5e5ea;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, opacity 0.18s ease;
+}
+
+.ds-round-btn:hover:not(:disabled) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.ds-round-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ds-ai-pill {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--color-primary, #3b82f6);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--color-primary, #3b82f6) 85%, transparent);
+  cursor: pointer;
+  transition: filter 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.ds-ai-pill:hover {
+  filter: brightness(1.1);
+}
+
+.ds-ai-pill:active {
+  transform: scale(0.98);
+}
+
+.ds-ai-pill.is-open {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--color-primary, #3b82f6) 40%, transparent),
+    0 10px 24px -10px color-mix(in srgb, var(--color-primary, #3b82f6) 85%, transparent);
 }
 
 .ds-ai-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #34d399;
+  background: rgba(255, 255, 255, 0.9);
 }
 
-.ds-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  margin-bottom: 16px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.ds-type-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ds-type-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(255, 255, 255, 0.68);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.ds-type-tab:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: #fff;
-}
-
-.ds-type-tab.is-active {
-  background: color-mix(in srgb, var(--color-primary, #3b82f6) 22%, rgba(255, 255, 255, 0.08));
-  border-color: color-mix(in srgb, var(--color-primary, #3b82f6) 55%, rgba(255, 255, 255, 0.16));
-  color: #fff;
-}
-
-.ds-type-tab.is-locked {
-  opacity: 0.72;
-}
-
-.ds-subcontrols {
+/* Borderless underline-bar filter row matching Backlog.tsx */
+.ds-nav-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px 24px;
+  margin-bottom: 22px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.ds-segmented {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(0, 0, 0, 0.25);
+.ds-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 22px;
 }
 
-.ds-seg-btn {
+.ds-tab {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 11px;
+  white-space: nowrap;
+}
+
+.ds-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ds-seed-menu {
+  min-width: 224px;
+}
+
+.ds-obscurity {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.ds-obscurity-btn {
+  display: inline-flex;
+  height: 26px;
+  align-items: center;
+  padding: 0 11px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 999px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.58);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.16s ease, color 0.16s ease;
 }
 
-.ds-seg-btn:hover {
-  color: #fff;
+.ds-obscurity-btn:hover {
+  color: #ffffff;
 }
 
-.ds-seg-btn.is-active {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-}
-
-.ds-select {
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(18, 18, 22, 0.9);
-  color: #fff;
-  font-size: 12.5px;
+.ds-obscurity-btn.is-active {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 .ds-seed-chip {
   display: inline-flex;
+  height: 30px;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 0 10px 0 12px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   color: #fff;
   font-size: 12px;
+  font-weight: 550;
 }
 
 .ds-seed-chip button {
   display: inline-flex;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.5);
   cursor: pointer;
+  transition: color 0.14s ease;
 }
 
 .ds-seed-chip button:hover {
   color: #fff;
-}
-
-.ds-seed-summary {
-  margin-bottom: 14px;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.ds-seed-summary span {
-  color: rgba(255, 255, 255, 0.72);
-}
-
-/* Recommendation Card */
-.ds-card {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(20, 20, 24, 0.78);
-  overflow: hidden;
-  transition: border-color 0.2s ease, transform 0.2s ease;
-}
-
-.ds-card:hover {
-  border-color: rgba(255, 255, 255, 0.16);
-}
-
-.ds-card-poster {
-  position: relative;
-  aspect-ratio: 2 / 3;
-  width: 100%;
-  background: rgba(255, 255, 255, 0.04);
-  overflow: hidden;
-}
-
-.ds-card-scrim {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.55) 0%,
-    rgba(0, 0, 0, 0) 32%,
-    rgba(0, 0, 0, 0) 68%,
-    rgba(16, 16, 20, 0.92) 100%
-  );
-  z-index: 2;
-}
-
-.ds-card-top {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 42px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ds-type-pill,
-.ds-score-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(12, 12, 16, 0.78);
-  backdrop-filter: blur(8px);
-  font-size: 11px;
-  font-weight: 600;
-  color: #fff;
-}
-
-.ds-card-open-btn {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(12, 12, 16, 0.78);
-  color: rgba(255, 255, 255, 0.8);
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.ds-card-open-btn:hover {
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-}
-
-.ds-card-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 13px 13px;
-}
-
-.ds-card-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ds-card-title {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: #fff;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.ds-card-year {
-  flex-shrink: 0;
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.ds-card-reason {
-  font-size: 12px;
-  line-height: 1.35;
-  color: color-mix(in srgb, var(--color-primary, #60a5fa) 75%, #fff);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.ds-card-overview {
-  font-size: 12px;
-  line-height: 1.45;
-  color: rgba(255, 255, 255, 0.55);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.ds-card-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.ds-chip {
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 10.5px;
-  color: rgba(255, 255, 255, 0.65);
-}
-
-.ds-chip.is-tag {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.ds-card-actions {
-  margin-top: auto;
-  padding-top: 6px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ds-act-primary {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.07);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.ds-act-primary:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.13);
-}
-
-.ds-act-primary.is-saved {
-  border-color: rgba(52, 211, 153, 0.45);
-  background: rgba(16, 185, 129, 0.16);
-  color: #a7f3d0;
-}
-
-.ds-act-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.72);
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.ds-act-icon:hover {
-  background: rgba(255, 255, 255, 0.11);
-  color: #fff;
-}
-
-.ds-dismiss-menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 6px);
-  z-index: 30;
-  width: 215px;
-  padding: 5px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(18, 18, 22, 0.96);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
-}
-
-.ds-dismiss-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.12s ease;
-}
-
-.ds-dismiss-option:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.ds-dismiss-option strong {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: #fff;
-}
-
-.ds-dismiss-option small {
-  display: block;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.48);
 }
 
 .ds-empty-card {
@@ -10121,22 +9889,22 @@ button.reel-add:hover {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 52px 24px;
-  border-radius: 18px;
+  padding: 64px 24px;
+  border-radius: 20px;
   border: 1px dashed rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.02);
   text-align: center;
 }
 
 .ds-empty-card h2 {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   color: #fff;
 }
 
 .ds-empty-card p {
-  max-width: 460px;
-  font-size: 13px;
+  max-width: 440px;
+  font-size: 13.5px;
   line-height: 1.55;
   color: rgba(255, 255, 255, 0.52);
 }
@@ -10147,32 +9915,36 @@ button.reel-add:hover {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 72px 20px;
+  padding: 80px 20px;
   font-size: 13px;
   color: rgba(255, 255, 255, 0.55);
 }
 
 .ds-attribution {
-  margin-top: 24px;
+  margin-top: 28px;
   text-align: center;
   font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.34);
 }
 
-/* AI Assistant Docked Drawer */
+/* ── iMessage-Style AI Side Sheet ──────────────────────────────────────────── */
+
 .ds-drawer {
   position: sticky;
   top: 0;
   display: flex;
   flex-direction: column;
-  width: 420px;
+  width: 400px;
   max-width: 100%;
-  height: calc(100vh - 56px);
+  height: calc(100vh - 52px);
   flex-shrink: 0;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(16, 16, 20, 0.88);
-  backdrop-filter: blur(18px);
+  border-radius: 22px;
+  background: rgba(22, 22, 26, 0.84);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 24px 64px rgba(0, 0, 0, 0.45);
   overflow: hidden;
 }
 
@@ -10183,301 +9955,588 @@ button.reel-add:hover {
   .ds-drawer {
     position: relative;
     width: 100%;
-    height: 540px;
+    height: 560px;
   }
 }
 
-.ds-drawer-head {
+.ds-chat-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 13px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 8px;
+  padding: 11px 12px 11px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.02);
 }
 
-.ds-drawer-badge {
+.ds-chat-switcher {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 4px 8px 4px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.ds-chat-switcher:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ds-chat-switcher:disabled {
+  cursor: default;
+}
+
+.ds-chat-avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--color-primary, #3b82f6) 22%, rgba(255, 255, 255, 0.05));
-  color: var(--color-primary, #60a5fa);
+  border-radius: 999px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-primary, #3b82f6) 85%, #fff 15%),
+    color-mix(in srgb, var(--color-secondary, #2563eb) 85%, var(--color-primary, #3b82f6))
+  );
+  color: #ffffff;
   flex-shrink: 0;
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--color-primary, #3b82f6) 80%, transparent);
 }
 
-.ds-drawer-icon-btn {
+.ds-chat-avatar.is-lg {
+  width: 44px;
+  height: 44px;
+}
+
+.ds-chat-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.7);
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.ds-drawer-icon-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.11);
-  color: #fff;
+.ds-chat-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
 }
 
-.ds-drawer-icon-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.ds-chat-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
-.ds-drawer-threads {
+.ds-thread-menu {
+  left: 0;
+  right: auto;
+  width: min(300px, calc(100vw - 48px));
+  transform-origin: top left;
+}
+
+.ds-thread-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 9px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(255, 255, 255, 0.02);
+  gap: 4px;
+  border-radius: 9px;
+  transition: background 0.14s ease;
 }
 
-.ds-thread-select {
+.ds-thread-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ds-thread-pick {
+  display: flex;
   flex: 1;
   min-width: 0;
-  height: 28px;
-  padding: 0 8px;
+  height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  background: transparent;
+  color: #e5e5ea;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-thread-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  border: 0;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(12, 12, 16, 0.85);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 12px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.35);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.ds-thread-row:hover .ds-thread-del,
+.ds-thread-del:focus-visible {
+  opacity: 1;
+}
+
+.ds-thread-del:hover {
+  color: #ff6961;
+  background: rgba(255, 69, 58, 0.14);
 }
 
 .ds-drawer-messages {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px;
+  padding: 16px 14px 14px;
 }
 
-.ds-drawer-setup {
+.ds-drawer-setup,
+.ds-chat-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 36px 18px;
+  min-height: 100%;
+  padding: 28px 14px;
   text-align: center;
 }
 
-.ds-drawer-setup h3 {
-  font-size: 15px;
-  font-weight: 600;
-  color: #fff;
+.ds-drawer-setup h3,
+.ds-chat-empty h3 {
+  margin-top: 4px;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
 }
 
-.ds-drawer-setup p {
+.ds-drawer-setup p,
+.ds-chat-empty p {
+  max-width: 300px;
   font-size: 12.5px;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.55);
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.5);
 }
 
 .ds-starter-chip {
   display: block;
   width: 100%;
-  padding: 9px 11px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(255, 255, 255, 0.82);
+  padding: 10px 13px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.86);
   font-size: 12.5px;
   line-height: 1.4;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
 }
 
 .ds-starter-chip:hover {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
-.ds-msg {
-  border-radius: 13px;
-  padding: 10px 12px;
+/* iMessage bubbles */
+.ds-msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
-.ds-msg.is-user {
-  margin-left: 24px;
-  background: color-mix(in srgb, var(--color-primary, #3b82f6) 22%, rgba(255, 255, 255, 0.06));
-  border: 1px solid color-mix(in srgb, var(--color-primary, #3b82f6) 38%, rgba(255, 255, 255, 0.1));
+.ds-msg-row {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
 }
 
-.ds-msg.is-assistant {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+.ds-msg-row.is-user {
+  align-items: flex-end;
 }
 
-.ds-msg-prose {
-  font-size: 13px;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.88);
+.ds-msg-row.is-assistant {
+  align-items: flex-start;
+}
+
+.ds-bubble {
+  padding: 10px 14px;
   overflow-wrap: anywhere;
 }
 
-.ds-msg-prose p + p {
-  margin-top: 8px;
+.ds-bubble.is-user {
+  max-width: 82%;
+  border-radius: 19px 19px 5px 19px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--color-primary, #3b82f6) 94%, #000 6%) 0%,
+    color-mix(in srgb, var(--color-primary, #3b82f6) 72%, var(--color-secondary, #2563eb) 28%) 100%
+  );
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 22px -10px color-mix(in srgb, var(--color-primary, #3b82f6) 72%, transparent);
 }
 
-.ds-msg-prose ul,
+.ds-bubble.is-assistant {
+  max-width: 94%;
+  border-radius: 19px 19px 19px 5px;
+  background: rgba(255, 255, 255, 0.085);
+  color: rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Crisp Markdown typography inside assistant bubbles */
+.ds-msg-prose {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.9);
+  overflow-wrap: anywhere;
+}
+
+.ds-msg-prose > :first-child {
+  margin-top: 0;
+}
+
+.ds-msg-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.ds-msg-prose p {
+  margin: 0;
+}
+
+.ds-msg-prose p + p {
+  margin-top: 9px;
+}
+
+.ds-msg-prose h1,
+.ds-msg-prose h2,
+.ds-msg-prose h3,
+.ds-msg-prose h4 {
+  margin: 13px 0 5px;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+
+.ds-msg-prose ul {
+  list-style-type: disc;
+  margin: 8px 0;
+  padding-left: 19px;
+}
+
 .ds-msg-prose ol {
-  margin: 6px 0;
-  padding-left: 18px;
+  list-style-type: decimal;
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.ds-msg-prose li {
+  padding-left: 2px;
+}
+
+.ds-msg-prose li::marker {
+  color: rgba(255, 255, 255, 0.42);
 }
 
 .ds-msg-prose li + li {
-  margin-top: 4px;
+  margin-top: 5px;
+}
+
+.ds-msg-prose li > p {
+  margin: 0;
 }
 
 .ds-msg-prose strong {
-  color: #fff;
+  font-weight: 650;
+  color: #ffffff;
 }
 
-.ds-msg-prose code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.09);
-  font-size: 12px;
+.ds-msg-prose em {
+  color: rgba(255, 255, 255, 0.85);
 }
 
-.ds-tool-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
-  font-size: 11px;
+.ds-msg-prose blockquote {
+  margin: 8px 0;
+  padding: 2px 0 2px 11px;
+  border-left: 2px solid color-mix(in srgb, var(--color-primary, #3b82f6) 70%, transparent);
   color: rgba(255, 255, 255, 0.72);
 }
 
-.ds-tool-pill.is-error {
-  border-color: rgba(248, 113, 113, 0.35);
-  background: rgba(239, 68, 68, 0.1);
+.ds-msg-prose hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  margin: 10px 0;
 }
 
-/* Inline compact recommendation card inside chat */
+.ds-msg-prose code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  font-family: 'SF Mono', Menlo, monospace;
+}
+
+.ds-msg-prose pre {
+  margin: 8px 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow-x: auto;
+}
+
+.ds-msg-prose pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.ds-msg-prose a {
+  color: color-mix(in srgb, var(--color-primary, #60a5fa) 65%, #ffffff);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* iMessage typing indicator */
+@keyframes ds-typing-bounce {
+  0%, 60%, 100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 0.95;
+    transform: translateY(-3px);
+  }
+}
+
+.ds-typing-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.ds-typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 13px 15px;
+  border-radius: 19px 19px 19px 5px;
+  background: rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.ds-typing-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  animation: ds-typing-bounce 1.25s ease-in-out infinite;
+}
+
+.ds-typing-dot:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.ds-typing-dot:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+.ds-typing-status {
+  margin-top: 6px;
+  padding-left: 4px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+/* Inline compact recommendation cards tucked under assistant bubbles */
+.ds-msg-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+}
+
 .ds-chat-card {
   display: flex;
-  gap: 10px;
+  gap: 11px;
   padding: 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(12, 12, 16, 0.75);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ds-chat-card:hover {
+  background: rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.13);
 }
 
 .ds-chat-card-poster {
-  width: 52px;
-  height: 76px;
+  position: relative;
+  width: 54px;
+  height: 80px;
   flex-shrink: 0;
-  border-radius: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.05);
-}
-
-.ds-chat-card-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   cursor: pointer;
 }
 
-.ds-chat-card-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+.ds-chat-card-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ds-chat-card-open:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
 }
 
 .ds-chat-card-pill {
   display: inline-flex;
+  height: 25px;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.8);
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.78);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .ds-chat-card-pill:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.13);
+  color: #ffffff;
+}
+
+.ds-chat-card-pill.is-primary {
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
 }
 
 .ds-chat-card-pill.is-saved {
-  border-color: rgba(52, 211, 153, 0.4);
-  background: rgba(16, 185, 129, 0.15);
+  background: rgba(16, 185, 129, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.4);
   color: #a7f3d0;
+  cursor: default;
 }
 
+/* iMessage pill composer */
 .ds-drawer-composer {
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(16, 16, 20, 0.45);
+}
+
+.ds-composer-pill {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  padding: 10px 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(12, 12, 16, 0.7);
+  padding: 5px 5px 5px 14px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ds-composer-pill:focus-within {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-primary, #3b82f6) 65%, rgba(255, 255, 255, 0.2));
 }
 
 .ds-composer-input {
   flex: 1;
-  min-height: 40px;
-  max-height: 120px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: #fff;
-  font-size: 13px;
+  min-height: 28px;
+  max-height: 112px;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font-size: 13.5px;
   line-height: 1.4;
   resize: none;
 }
 
-.ds-composer-input:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--color-primary, #3b82f6) 60%, rgba(255, 255, 255, 0.2));
+.ds-composer-input::placeholder {
+  color: rgba(255, 255, 255, 0.38);
 }
 
-.ds-composer-btn {
+.ds-composer-input:focus {
+  outline: none;
+}
+
+.ds-send-circle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  border: 0;
-  background: var(--color-primary, #3b82f6);
-  color: #fff;
-  cursor: pointer;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
-  transition: opacity 0.15s ease;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-primary, #3b82f6);
+  color: #ffffff;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.15s ease, background 0.15s ease;
 }
 
-.ds-composer-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.ds-send-circle:hover:not(:disabled) {
+  filter: brightness(1.12);
 }
 
-.ds-composer-btn.is-stop {
-  background: rgba(239, 68, 68, 0.85);
+.ds-send-circle:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.ds-send-circle:disabled {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.32);
+  cursor: default;
+}
+
+.ds-send-circle.is-stop {
+  background: rgba(239, 68, 68, 0.88);
+  color: #ffffff;
 }
 
 /* Toast */
@@ -10490,13 +10549,16 @@ button.reel-add:hover {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(18, 18, 22, 0.94);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  padding: 10px 15px;
+  border-radius: 999px;
+  background: rgba(28, 28, 32, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 14px 36px rgba(0, 0, 0, 0.5);
   font-size: 13px;
+  font-weight: 550;
   color: #fff;
 }
 
@@ -10504,28 +10566,34 @@ button.reel-add:hover {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
   color: #fff;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
+  transition: background 0.14s ease;
 }
 
 .ds-toast-undo:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ds-card,
-  .ds-ai-toggle,
-  .ds-type-tab,
-  .ds-seg-btn,
-  .ds-act-primary,
-  .ds-act-icon,
-  .ds-starter-chip {
+  .ds-pill-btn,
+  .ds-round-btn,
+  .ds-ai-pill,
+  .ds-obscurity-btn,
+  .ds-starter-chip,
+  .ds-chat-card,
+  .ds-send-circle {
     transition: none;
+  }
+
+  .ds-typing-dot {
+    animation: none;
+    opacity: 0.65;
   }
 }

@@ -135,6 +135,7 @@ export interface ChatThreadDetail {
 export type DiscoverChatEvent =
   | { type: 'textDelta'; text: string }
   | { type: 'thinkingDelta'; text: string }
+  | { type: 'draftCleared' }
   | { type: 'toolStart'; callId: string; name: string; label: string }
   | { type: 'toolEnd'; callId: string; name: string; ok: boolean; summary: string }
   | { type: 'cards'; cards: DiscoverRecommendation[] }
