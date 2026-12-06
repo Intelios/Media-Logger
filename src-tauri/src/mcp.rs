@@ -6,7 +6,7 @@
 //! `notes`, image paths, and ownership/private flags are never selected.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     fs::{self, OpenOptions},
     io::Write,
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -35,10 +35,7 @@ use rmcp::{
     model::{Implementation, ServerCapabilities, ServerInfo},
     schemars, tool, tool_handler, tool_router,
     transport::streamable_http_server::{
-        StreamableHttpServerConfig, StreamableHttpService,
-        session::{
-            SessionState, SessionStore, SessionStoreError, local::LocalSessionManager,
-        },
+        StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -62,6 +59,9 @@ const MCP_PATH: &str = "/mcp";
 const CONFIG_VERSION: u8 = 1;
 const MAX_REQUEST_BYTES: usize = 1_048_576;
 const MAX_TOOL_CONCURRENCY: usize = 4;
+// Responses are plain JSON, so the HTTP timeout spans the whole tool call.
+// TOOL_TIMEOUT must stay below it so a slow query always comes back as a
+// structured tool error rather than a bare 504.
 const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const TOOL_TIMEOUT: Duration = Duration::from_secs(9);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -74,9 +74,12 @@ const MAX_DETAIL_IDS: usize = 20;
 const MAX_DESCRIPTION_CHARS: usize = 4_000;
 const MAX_CREDENTIALS: usize = 32;
 const MAX_CREDENTIAL_LABEL_CHARS: usize = 64;
-/// Session replays live in memory, so cap them well above any realistic
-/// client count to keep the map bounded on a long-lived desktop process.
-const MAX_STORED_SESSIONS: usize = 128;
+const MAX_AUDIT_EVENTS: usize = 50;
+/// Audit label for requests rejected before a bearer token matched.
+const UNKNOWN_CLIENT_LABEL: &str = "Unknown client";
+/// Audit tool name for transport-level events (auth, limits, timeouts).
+const HTTP_AUDIT_TOOL: &str = "http";
+const BUSY_MESSAGE: &str = "Media Logger is busy; retry shortly";
 const ADULT_ENTRY_TYPES: [&str; 3] = ["JAV", "Hentai", "Adult Visual Novel"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,7 +138,7 @@ impl SharedRuntime {
             global_adult_enabled: AtomicBool::new(false),
             adult_opt_in: AtomicBool::new(config.adult_opt_in),
             limiter: Semaphore::new(MAX_TOOL_CONCURRENCY),
-            audit: Mutex::new(VecDeque::with_capacity(50)),
+            audit: Mutex::new(VecDeque::with_capacity(MAX_AUDIT_EVENTS)),
         })
     }
 
@@ -144,23 +147,38 @@ impl SharedRuntime {
             && self.adult_opt_in.load(Ordering::Acquire)
     }
 
+    /// Appends to the bounded in-memory log. A run of identical failures (the
+    /// same client, tool, and outcome) collapses into its newest event with a
+    /// repeat count, so one misconfigured client cannot flush the whole ring.
     async fn record_audit(
         &self,
-        client: &AuthenticatedClient,
+        connection_label: &str,
         tool_name: &str,
         outcome: &str,
         returned_count: Option<usize>,
     ) {
+        let timestamp = now_timestamp();
         let mut audit = self.audit.lock().await;
-        if audit.len() == 50 {
+        if outcome != "success"
+            && let Some(last) = audit.back_mut()
+            && last.connection_label == connection_label
+            && last.tool_name == tool_name
+            && last.outcome == outcome
+        {
+            last.timestamp = timestamp;
+            last.repeat_count = last.repeat_count.saturating_add(1);
+            return;
+        }
+        if audit.len() == MAX_AUDIT_EVENTS {
             audit.pop_front();
         }
         audit.push_back(McpAuditEvent {
-            timestamp: now_timestamp(),
-            connection_label: client.connection_label.clone(),
+            timestamp,
+            connection_label: connection_label.to_string(),
             tool_name: tool_name.to_string(),
             outcome: outcome.to_string(),
             returned_count,
+            repeat_count: 1,
         });
     }
 }
@@ -169,48 +187,6 @@ impl SharedRuntime {
 struct RunningServer {
     cancellation: CancellationToken,
     task: JoinHandle<()>,
-}
-
-/// Remembers each MCP client's `initialize` parameters so the Streamable HTTP
-/// transport can transparently replay the handshake. Without this, rmcp's
-/// local session manager retires a session after five idle minutes (SSE
-/// keep-alives do not reset that timer) and every later request carrying the
-/// expired `Mcp-Session-Id` fails with a spec-mandated 404, forcing the client
-/// to re-initialize; many clients keep the stale id and never recover.
-///
-/// It lives on `McpState` rather than the service so clients also survive
-/// listener restarts (enable/disable, port changes, data-directory switches).
-/// Explicit `DELETE` requests still end a session permanently. Only the
-/// initialize handshake parameters are retained — never tokens, queries, or
-/// database data — and the map is capped so it stays small.
-#[derive(Debug, Default)]
-struct McpSessionStore {
-    sessions: RwLock<HashMap<String, SessionState>>,
-}
-
-#[async_trait::async_trait]
-impl SessionStore for McpSessionStore {
-    async fn load(&self, session_id: &str) -> Result<Option<SessionState>, SessionStoreError> {
-        Ok(self.sessions.read().await.get(session_id).cloned())
-    }
-
-    async fn store(&self, session_id: &str, state: &SessionState) -> Result<(), SessionStoreError> {
-        let mut sessions = self.sessions.write().await;
-        if !sessions.contains_key(session_id) && sessions.len() >= MAX_STORED_SESSIONS {
-            // Session ids are random, so an arbitrary eviction is a safe cap;
-            // the evicted client just re-initializes on its next request.
-            if let Some(victim) = sessions.keys().next().cloned() {
-                sessions.remove(&victim);
-            }
-        }
-        sessions.insert(session_id.to_owned(), state.clone());
-        Ok(())
-    }
-
-    async fn delete(&self, session_id: &str) -> Result<(), SessionStoreError> {
-        self.sessions.write().await.remove(session_id);
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -238,7 +214,6 @@ struct ManagedRuntime {
 pub struct McpState {
     config_path: PathBuf,
     shared: Arc<SharedRuntime>,
-    session_store: Arc<McpSessionStore>,
     inner: Mutex<ManagedRuntime>,
 }
 
@@ -284,6 +259,8 @@ pub struct McpAuditEvent {
     pub tool_name: String,
     pub outcome: String,
     pub returned_count: Option<usize>,
+    /// How many consecutive identical failures this event stands for.
+    pub repeat_count: u32,
 }
 
 impl McpState {
@@ -305,7 +282,7 @@ impl McpState {
             global_adult_enabled: AtomicBool::new(false),
             adult_opt_in: AtomicBool::new(false),
             limiter: Semaphore::new(MAX_TOOL_CONCURRENCY),
-            audit: Mutex::new(VecDeque::with_capacity(50)),
+            audit: Mutex::new(VecDeque::with_capacity(MAX_AUDIT_EVENTS)),
         });
         let runtime_state = if config_load_error.is_some() {
             McpRuntimeState::Error
@@ -317,7 +294,6 @@ impl McpState {
         Ok(Self {
             config_path,
             shared: Arc::new(shared),
-            session_store: Arc::new(McpSessionStore::default()),
             inner: Mutex::new(ManagedRuntime {
                 config,
                 db_path: None,
@@ -350,7 +326,12 @@ impl McpState {
             })
             .collect();
         let audit = self.shared.audit.lock().await;
-        let last_activity = audit.back().map(|event| event.timestamp.clone());
+        // Rejected or failed transport requests are not client activity.
+        let last_activity = audit
+            .iter()
+            .rev()
+            .find(|event| event.tool_name != HTTP_AUDIT_TOOL)
+            .map(|event| event.timestamp.clone());
         McpStatus {
             enabled: inner.config.enabled,
             runtime_state: if server_finished {
@@ -456,15 +437,17 @@ impl McpState {
 
         *self.shared.pool.write().await = Some(pool);
         let cancellation = CancellationToken::new();
-        let session_store: Arc<dyn SessionStore> = self.session_store.clone();
-        let mut server_config = StreamableHttpServerConfig::default()
+        // Stateless Streamable HTTP with plain JSON responses: every POST is
+        // self-contained, so there is no session to expire while idle, to lose
+        // on an app relaunch, or to break when this listener restarts. The
+        // server never pushes notifications, so sessions would buy nothing.
+        // GET and DELETE answer 405, which the MCP spec allows.
+        let server_config = StreamableHttpServerConfig::default()
+            .with_stateful_mode(false)
+            .with_json_response(true)
             .with_allowed_hosts([format!("127.0.0.1:{port}")])
             .with_cancellation_token(cancellation.child_token());
-        // Replay stored `initialize` handshakes instead of answering 404
-        // when an idle-expired session id (or one from before a listener
-        // restart) shows up again. Explicit client DELETEs still clear it.
-        server_config.session_store = Some(session_store);
-        let service: StreamableHttpService<MediaLoggerMcp, LocalSessionManager> =
+        let service: StreamableHttpService<MediaLoggerMcp, NeverSessionManager> =
             StreamableHttpService::new(
                 {
                     let shared = Arc::clone(&self.shared);
@@ -809,39 +792,19 @@ async fn authenticate_request(
     next: Next,
 ) -> Response {
     if request.headers().contains_key(header::ORIGIN) {
+        shared
+            .record_audit(UNKNOWN_CLIENT_LABEL, HTTP_AUDIT_TOOL, "origin_rejected", None)
+            .await;
         return (
             StatusCode::FORBIDDEN,
             "Browser-origin requests are not allowed",
         )
             .into_response();
     }
-    let Some(header_value) = request.headers().get(header::AUTHORIZATION) else {
-        return unauthorized_response();
-    };
-    let Ok(header_value) = header_value.to_str() else {
-        return unauthorized_response();
-    };
-    let Some((scheme, token)) = header_value.split_once(' ') else {
-        return unauthorized_response();
-    };
-    if !scheme.eq_ignore_ascii_case("Bearer") || token.is_empty() || token.len() > 256 {
-        return unauthorized_response();
-    }
-    let candidate = hash_token(token);
-    let mut matched_label = None;
-    let now = now_timestamp();
-    {
-        let mut credentials = shared.credentials.write().await;
-        // Evaluate every stored hash to avoid leaking which connection matched.
-        for credential in credentials.iter_mut() {
-            let matched = credential.hash.ct_eq(&candidate).unwrap_u8() == 1;
-            if matched && matched_label.is_none() {
-                credential.last_used_at = Some(now.clone());
-                matched_label = Some(credential.persisted.label.clone());
-            }
-        }
-    }
-    let Some(connection_label) = matched_label else {
+    let Some(connection_label) = match_bearer_token(&shared, request.headers()).await else {
+        shared
+            .record_audit(UNKNOWN_CLIENT_LABEL, HTTP_AUDIT_TOOL, "unauthorized", None)
+            .await;
         return unauthorized_response();
     };
     if request
@@ -850,15 +813,18 @@ async fn authenticate_request(
         .upper()
         .is_some_and(|size| size > MAX_REQUEST_BYTES as u64)
     {
+        shared
+            .record_audit(&connection_label, HTTP_AUDIT_TOOL, "payload_too_large", None)
+            .await;
         return (
             StatusCode::PAYLOAD_TOO_LARGE,
             "MCP request body is too large",
         )
             .into_response();
     }
-    request
-        .extensions_mut()
-        .insert(AuthenticatedClient { connection_label });
+    request.extensions_mut().insert(AuthenticatedClient {
+        connection_label: connection_label.clone(),
+    });
     let (parts, body) = request.into_parts();
     let limited_body = Body::new(Limited::new(body, MAX_REQUEST_BYTES));
     match tokio::time::timeout(
@@ -868,12 +834,42 @@ async fn authenticate_request(
     .await
     {
         Ok(response) => response,
-        Err(_) => (
-            StatusCode::GATEWAY_TIMEOUT,
-            "The authenticated MCP request timed out",
-        )
-            .into_response(),
+        Err(_) => {
+            shared
+                .record_audit(&connection_label, HTTP_AUDIT_TOOL, "http_timeout", None)
+                .await;
+            (
+                StatusCode::GATEWAY_TIMEOUT,
+                "The authenticated MCP request timed out",
+            )
+                .into_response()
+        }
     }
+}
+
+/// Returns the label of the connection whose bearer token matches, if any.
+async fn match_bearer_token(
+    shared: &SharedRuntime,
+    headers: &axum::http::HeaderMap,
+) -> Option<String> {
+    let header_value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = header_value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("Bearer") || token.is_empty() || token.len() > 256 {
+        return None;
+    }
+    let candidate = hash_token(token);
+    let mut matched_label = None;
+    let now = now_timestamp();
+    let mut credentials = shared.credentials.write().await;
+    // Evaluate every stored hash to avoid leaking which connection matched.
+    for credential in credentials.iter_mut() {
+        let matched = credential.hash.ct_eq(&candidate).unwrap_u8() == 1;
+        if matched && matched_label.is_none() {
+            credential.last_used_at = Some(now.clone());
+            matched_label = Some(credential.persisted.label.clone());
+        }
+    }
+    matched_label
 }
 
 fn unauthorized_response() -> Response {
@@ -1163,22 +1159,24 @@ impl MediaLoggerMcp {
         })
         .await;
 
+        let label = client.connection_label.as_str();
         match result {
             Ok(Ok(output)) => {
                 self.shared
-                    .record_audit(client, tool_name, "success", Some(output.returned_count()))
+                    .record_audit(label, tool_name, "success", Some(output.returned_count()))
                     .await;
                 Ok(output)
             }
             Ok(Err(error)) => {
+                let outcome = if error == BUSY_MESSAGE { "busy" } else { "error" };
                 self.shared
-                    .record_audit(client, tool_name, "error", None)
+                    .record_audit(label, tool_name, outcome, None)
                     .await;
                 Err(error)
             }
             Err(_) => {
                 self.shared
-                    .record_audit(client, tool_name, "timeout", None)
+                    .record_audit(label, tool_name, "timeout", None)
                     .await;
                 Err("The read-only media query timed out".to_string())
             }
@@ -2051,9 +2049,12 @@ fn counted_value_order(left: &CountedValue, right: &CountedValue) -> std::cmp::O
         .then_with(|| left.value.to_lowercase().cmp(&right.value.to_lowercase()))
 }
 
-fn database_error(_error: sqlx::Error) -> String {
+fn database_error(error: sqlx::Error) -> String {
     // SQLx errors can contain connection details; do not expose them to clients.
-    "The read-only Media Logger database query failed".to_string()
+    match error {
+        sqlx::Error::PoolTimedOut => BUSY_MESSAGE.to_string(),
+        _ => "The read-only Media Logger database query failed".to_string(),
+    }
 }
 
 fn now_timestamp() -> String {
@@ -2290,10 +2291,26 @@ async fn open_read_only_pool(path: &Path) -> Result<SqlitePool, String> {
         .create_if_missing(false)
         .busy_timeout(Duration::from_secs(2))
         .pragma("query_only", "ON");
+    // One reader per concurrent tool call; WAL lets them all read at once.
     let pool = SqlitePoolOptions::new()
-        .max_connections(1)
+        .max_connections(MAX_TOOL_CONCURRENCY as u32)
         .min_connections(1)
         .acquire_timeout(Duration::from_secs(3))
+        .after_connect(|connection, _metadata| {
+            Box::pin(async move {
+                // Every pooled connection, not just the first, must be query-only.
+                let query_only: i64 = sqlx::query_scalar("PRAGMA query_only")
+                    .fetch_one(&mut *connection)
+                    .await?;
+                if query_only == 1 {
+                    Ok(())
+                } else {
+                    Err(sqlx::Error::Protocol(
+                        "MCP database connection is not query-only".to_string(),
+                    ))
+                }
+            })
+        })
         .connect_with(options)
         .await
         .map_err(|_| "The read-only Media Logger database could not be opened".to_string())?;

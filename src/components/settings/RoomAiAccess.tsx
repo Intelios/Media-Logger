@@ -167,7 +167,10 @@ export function RoomAiAccess({ ctl }: { ctl: SettingsController }) {
                                             <span>{event.connectionLabel}</span>
                                         </span>
                                         <span className={cn('st-log-outcome', ok ? 'is-ok' : 'is-bad')}>
-                                            {ok && event.returnedCount !== null ? `${event.returnedCount} returned` : event.outcome}
+                                            {ok && event.returnedCount !== null
+                                                ? `${event.returnedCount} returned`
+                                                : event.outcome.replace(/_/g, ' ')}
+                                            {event.repeatCount > 1 ? ` ×${event.repeatCount}` : null}
                                         </span>
                                     </div>
                                 );

@@ -44,6 +44,8 @@ export type McpAuditEvent = {
     toolName: string;
     outcome: string;
     returnedCount: number | null;
+    /** Consecutive identical failures collapsed into this event (1 = no repeats). */
+    repeatCount: number;
 };
 
 export const MCP_STATUS_CHANGED_EVENT = 'mcp-status-changed';
