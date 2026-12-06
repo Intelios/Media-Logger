@@ -52,6 +52,7 @@ export interface DiscoverCardActions {
   onAddToBacklog: (item: DiscoverRecommendation) => void;
   onDismiss: (item: DiscoverRecommendation, reason: DismissReason) => void;
   onAskAi?: (item: DiscoverRecommendation) => void;
+  onShowInfo?: (item: DiscoverRecommendation) => void;
 }
 
 const DEFAULT_ELEVATION_SHADOW =
@@ -112,6 +113,7 @@ export function DiscoverCard({
   onAddToBacklog,
   onDismiss,
   onAskAi,
+  onShowInfo,
 }: {
   item: DiscoverRecommendation;
 } & DiscoverCardActions) {
@@ -147,6 +149,16 @@ export function DiscoverCard({
         },
       },
     ];
+
+    if (onShowInfo) {
+      list.push({
+        id: "details",
+        label: "About this title",
+        shortLabel: "About",
+        icon: <Info size={16} />,
+        onSelect: () => onShowInfo(item),
+      });
+    }
 
     if (onAskAi) {
       list.push({
@@ -191,7 +203,16 @@ export function DiscoverCard({
     );
 
     return list;
-  }, [isAddingToBacklog, isInBacklog, item, onAddToBacklog, onAskAi, onDismiss, providerLabel]);
+  }, [
+    isAddingToBacklog,
+    isInBacklog,
+    item,
+    onAddToBacklog,
+    onAskAi,
+    onDismiss,
+    onShowInfo,
+    providerLabel,
+  ]);
 
   const genres = item.genres;
   const seeds = item.matchedSeeds;
@@ -278,28 +299,17 @@ export function DiscoverCard({
             <ThumbsDown size={12} />
           </button>
 
-          {item.overview && (
+          {onShowInfo && (
             <button
               type="button"
-              onClick={(e) => e.stopPropagation()}
-              aria-label={`Overview for ${item.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onShowInfo(item);
+              }}
+              aria-label={`About ${item.title}`}
               className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 text-white/80 opacity-0 shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-[opacity,color,border-color,background-color] duration-200 hover:border-white/35 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
               style={{ backgroundColor: FALLBACK_SHADOW }}
-              {...bindTooltip(
-                <div className="space-y-1.5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-bold text-white">{item.title}</span>
-                    {item.releaseYear != null && (
-                      <span className="shrink-0 text-[11px] tabular-nums text-white/50">
-                        {item.releaseYear}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11.5px] leading-relaxed text-white/75">{item.overview}</p>
-                  <p className="text-[10.5px] text-white/45">Click poster to open on {providerLabel}</p>
-                </div>,
-                { variant: "card", width: 260, side: "bottom", group: "discover-overview" },
-              )}
+              {...bindTooltip("About this title", { side: "bottom", group: "discover-card" })}
             >
               <Info size={13} />
             </button>

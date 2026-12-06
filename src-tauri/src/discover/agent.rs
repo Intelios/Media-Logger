@@ -134,7 +134,7 @@ pub async fn run_agent_turn(
 
     // Persist user message immediately so the thread is durable even if cancelled.
     deps.store
-        .append_message(&thread_id, "user", &prompt, &[], &[])
+        .append_message(&thread_id, "user", &prompt, None, &[], &[])
         .await?;
 
     let tools = tool_definitions(deps.ai_config.include_notes);
@@ -172,6 +172,7 @@ pub async fn run_agent_turn(
 
     let presented_cards: Arc<Mutex<Vec<DiscoverRecommendation>>> = Arc::new(Mutex::new(Vec::new()));
     let mut tool_log: Vec<ToolEventSummary> = Vec::new();
+    let mut reasoning_parts: Vec<String> = Vec::new();
     let mut final_text = String::new();
     let mut last_round_text = String::new();
 
@@ -216,6 +217,14 @@ pub async fn run_agent_turn(
         let trimmed_round = response.text.trim();
         if !trimmed_round.is_empty() {
             last_round_text = trimmed_round.to_string();
+        }
+        if let Some(thinking) = response
+            .thinking
+            .as_ref()
+            .map(|(_, text)| text.trim())
+            .filter(|s| !s.is_empty())
+        {
+            reasoning_parts.push(thinking.to_string());
         }
 
         messages.push(ChatMessage::Assistant {
@@ -326,13 +335,22 @@ pub async fn run_agent_turn(
         final_text = last_round_text;
     }
 
+    let combined_reasoning = (!reasoning_parts.is_empty()).then(|| reasoning_parts.join("\n\n"));
+
     let cards = presented_cards
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone();
     let saved = deps
         .store
-        .append_message(&thread_id, "assistant", &final_text, &tool_log, &cards)
+        .append_message(
+            &thread_id,
+            "assistant",
+            &final_text,
+            combined_reasoning.as_deref(),
+            &tool_log,
+            &cards,
+        )
         .await?;
 
     let _ = channel.send(DiscoverChatEvent::Done {

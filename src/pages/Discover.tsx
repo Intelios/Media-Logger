@@ -43,6 +43,7 @@ import {
 import { useHoverTooltip } from "../components/HoverTooltip";
 import { reportMutationError } from "../components/MutationErrorToast";
 import { DiscoverCard } from "../components/discover/DiscoverCard";
+import { DiscoverAboutModal } from "../components/discover/DiscoverAboutModal";
 import {
   DiscoverSeedPickerModal,
   type SelectedSeed,
@@ -76,6 +77,7 @@ export default function Discover() {
 
   const [isSeedPickerOpen, setIsSeedPickerOpen] = useState(false);
   const [isDismissedOpen, setIsDismissedOpen] = useState(false);
+  const [aboutItem, setAboutItem] = useState<DiscoverRecommendation | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [queuedPrompt, setQueuedPrompt] = useState<{ id: number; text: string } | null>(null);
 
@@ -630,6 +632,7 @@ export default function Discover() {
                   onAddToBacklog={(target) => void handleAddToBacklog(target)}
                   onDismiss={(target, reason) => void handleDismiss(target, reason)}
                   onAskAi={handleAskAiAboutCard}
+                  onShowInfo={setAboutItem}
                 />
               );
             }}
@@ -672,6 +675,18 @@ export default function Discover() {
         items={dismissedItems}
         onClose={() => setIsDismissedOpen(false)}
         onRestore={(item) => void handleRestoreDismissed(item)}
+      />
+
+      <DiscoverAboutModal
+        item={aboutItem}
+        isInBacklog={aboutItem ? backlogKeys.has(`${aboutItem.provider}:${aboutItem.externalId}`) : false}
+        isAddingToBacklog={
+          aboutItem ? addingBacklogKey === `${aboutItem.provider}:${aboutItem.externalId}` : false
+        }
+        onClose={() => setAboutItem(null)}
+        onAddToBacklog={(target) => void handleAddToBacklog(target)}
+        onDismiss={(target, reason) => void handleDismiss(target, reason)}
+        onAskAi={handleAskAiAboutCard}
       />
 
       {/* Floating toast with optional Undo for dismissals */}

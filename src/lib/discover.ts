@@ -122,6 +122,7 @@ export interface ChatMessageRecord {
   threadId: string;
   role: 'user' | 'assistant' | string;
   content: string;
+  reasoning: string | null;
   toolEvents: ToolEventSummary[];
   cards: DiscoverRecommendation[];
   createdAt: string;

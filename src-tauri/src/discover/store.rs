@@ -20,7 +20,7 @@ use sqlx::{
 use uuid::Uuid;
 
 pub const DISCOVER_DB_FILENAME: &str = "discover.db";
-const DISCOVER_SCHEMA_VERSION: i64 = 1;
+const DISCOVER_SCHEMA_VERSION: i64 = 2;
 const CACHE_TTL_DAYS: i64 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,6 +138,7 @@ pub struct ChatMessageRecord {
     pub thread_id: String,
     pub role: String,
     pub content: String,
+    pub reasoning: Option<String>,
     pub tool_events: Vec<ToolEventSummary>,
     pub cards: Vec<DiscoverRecommendation>,
     pub created_at: String,
@@ -261,6 +262,7 @@ impl DiscoverStore {
                 thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
                 role TEXT NOT NULL,
                 content TEXT NOT NULL,
+                reasoning TEXT,
                 tool_events_json TEXT,
                 cards_json TEXT,
                 created_at TEXT NOT NULL
@@ -304,6 +306,19 @@ impl DiscoverStore {
                 .execute(&mut *tx)
                 .await
                 .map_err(|error| format!("Failed to initialize discover.db schema: {error}"))?;
+        }
+
+        // Schema v2 upgrade: add `reasoning` column to pre-existing chat_messages tables.
+        let existing_cols: Vec<(i64, String)> =
+            sqlx::query_as("SELECT cid, name FROM pragma_table_info('chat_messages')")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|error| format!("Failed to inspect chat_messages columns: {error}"))?;
+        if !existing_cols.iter().any(|(_, name)| name == "reasoning") {
+            sqlx::query("ALTER TABLE chat_messages ADD COLUMN reasoning TEXT")
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| format!("Failed to add reasoning column to chat_messages: {error}"))?;
         }
 
         sqlx::query(
@@ -721,7 +736,7 @@ impl DiscoverStore {
         };
 
         let messages = sqlx::query_as::<_, ChatMessageRow>(
-            "SELECT id, thread_id, role, content, tool_events_json, cards_json, created_at
+            "SELECT id, thread_id, role, content, reasoning, tool_events_json, cards_json, created_at
              FROM chat_messages
              WHERE thread_id = ?
              ORDER BY id ASC",
@@ -757,10 +772,15 @@ impl DiscoverStore {
         thread_id: &str,
         role: &str,
         content: &str,
+        reasoning: Option<&str>,
         tool_events: &[ToolEventSummary],
         cards: &[DiscoverRecommendation],
     ) -> Result<ChatMessageRecord, String> {
         let created_at = now_rfc3339();
+        let cleaned_reasoning = reasoning
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let tool_events_json = (!tool_events.is_empty())
             .then(|| serde_json::to_string(tool_events).ok())
             .flatten();
@@ -776,12 +796,13 @@ impl DiscoverStore {
 
         let result = sqlx::query(
             "INSERT INTO chat_messages
-             (thread_id, role, content, tool_events_json, cards_json, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
+             (thread_id, role, content, reasoning, tool_events_json, cards_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(thread_id)
         .bind(role)
         .bind(content)
+        .bind(&cleaned_reasoning)
         .bind(&tool_events_json)
         .bind(&cards_json)
         .bind(&created_at)
@@ -805,6 +826,7 @@ impl DiscoverStore {
             thread_id: thread_id.to_string(),
             role: role.to_string(),
             content: content.to_string(),
+            reasoning: cleaned_reasoning,
             tool_events: tool_events.to_vec(),
             cards: cards.to_vec(),
             created_at,
@@ -968,6 +990,7 @@ struct ChatMessageRow {
     thread_id: String,
     role: String,
     content: String,
+    reasoning: Option<String>,
     tool_events_json: Option<String>,
     cards_json: Option<String>,
     created_at: String,
@@ -980,6 +1003,7 @@ impl From<ChatMessageRow> for ChatMessageRecord {
             thread_id: row.thread_id,
             role: row.role,
             content: row.content,
+            reasoning: row.reasoning,
             tool_events: row
                 .tool_events_json
                 .as_deref()
@@ -1081,7 +1105,7 @@ mod tests {
 
         let thread = store.create_thread(Some("Thriller night")).await.unwrap();
         store
-            .append_message(&thread.id, "user", "Give me dark thrillers", &[], &[])
+            .append_message(&thread.id, "user", "Give me dark thrillers", None, &[], &[])
             .await
             .unwrap();
 

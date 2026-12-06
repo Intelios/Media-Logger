@@ -73,8 +73,7 @@ html.animations-paused :is(
   .animate-bounce,
   .spin,
   .review-kenburns,
-  .home-marquee-drift,
-  .ds-typing-dot
+  .home-marquee-drift
 ) {
   animation-play-state: paused !important;
 }
@@ -10318,55 +10317,162 @@ button.reel-add:hover {
   text-underline-offset: 2px;
 }
 
-/* iMessage typing indicator */
-@keyframes ds-typing-bounce {
-  0%, 60%, 100% {
-    opacity: 0.35;
-    transform: translateY(0);
-  }
-  30% {
-    opacity: 0.95;
-    transform: translateY(-3px);
-  }
+/* Live & saved reasoning / tool-call activity panel */
+.ds-activity {
+  width: 100%;
+  margin-bottom: 6px;
 }
 
-.ds-typing-wrap {
+.ds-activity.is-live {
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.ds-activity-head {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
 }
 
-.ds-typing-bubble {
+.ds-activity-head:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ds-activity-head:disabled {
+  cursor: default;
+}
+
+.ds-activity:not(.is-live) .ds-activity-head {
+  width: auto;
+  padding: 3px 6px 3px 2px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.ds-activity-disclosure {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 13px 15px;
-  border-radius: 19px 19px 19px 5px;
-  background: rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
-.ds-typing-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.65);
-  animation: ds-typing-bounce 1.25s ease-in-out infinite;
-}
-
-.ds-typing-dot:nth-child(2) {
-  animation-delay: 0.18s;
-}
-
-.ds-typing-dot:nth-child(3) {
-  animation-delay: 0.36s;
-}
-
-.ds-typing-status {
-  margin-top: 6px;
-  padding-left: 4px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.ds-activity-disclosure:hover {
+  color: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ds-activity-body {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ds-activity-body.is-card {
+  margin-top: 6px;
+  border-top: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.ds-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding: 7px 10px;
+}
+
+.ds-step-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 2.5px 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.ds-step-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  transform: translateY(1.5px);
+}
+
+.ds-step-label {
+  color: rgba(255, 255, 255, 0.78);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.ds-step-row.is-running .ds-step-label {
+  color: #ffffff;
+}
+
+.ds-step-summary {
+  min-width: 0;
+  flex: 1;
   color: rgba(255, 255, 255, 0.42);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-step-row.is-error .ds-step-summary {
+  color: rgba(252, 165, 165, 0.8);
+}
+
+.ds-reasoning-block {
+  padding: 8px 11px 10px;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.ds-reasoning-block.has-border {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ds-reasoning-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.ds-reasoning-text {
+  max-height: 155px;
+  overflow-y: auto;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.58);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Inline compact recommendation cards tucked under assistant bubbles */
@@ -10590,10 +10696,5 @@ button.reel-add:hover {
   .ds-chat-card,
   .ds-send-circle {
     transition: none;
-  }
-
-  .ds-typing-dot {
-    animation: none;
-    opacity: 0.65;
   }
 }

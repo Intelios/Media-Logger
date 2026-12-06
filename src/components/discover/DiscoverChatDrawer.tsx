@@ -7,8 +7,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertCircle,
   ArrowUp,
+  Brain,
   Check,
   ChevronDown,
+  ChevronRight,
+  Loader2,
   MessageSquare,
   Settings,
   Sparkles,
@@ -29,6 +32,7 @@ import {
   type DiscoverChatEvent,
   type DiscoverRecommendation,
   type DismissReason,
+  type ToolEventSummary,
 } from "../../lib/discover";
 import { mediaQueryKeys } from "../../lib/query-client";
 import { useHoverTooltip } from "../HoverTooltip";
@@ -42,17 +46,19 @@ const STARTER_PROMPTS = [
   "What patterns separate my highest-rated favorites from my lowest-rated or dropped titles?",
 ];
 
+interface ActivityStep {
+  callId: string;
+  label: string;
+  done: boolean;
+  ok: boolean;
+  summary: string;
+}
+
 function shortModelName(model: string): string {
   const trimmed = model.trim();
   if (!trimmed) return "";
   const slashIdx = trimmed.lastIndexOf("/");
   return slashIdx >= 0 && slashIdx < trimmed.length - 1 ? trimmed.slice(slashIdx + 1) : trimmed;
-}
-
-function friendlyLiveStatus(label: string): string {
-  const clean = label.trim().replace(/\.+$/, "");
-  if (!clean) return "Thinking…";
-  return `${clean}…`;
 }
 
 export interface DiscoverChatDrawerProps {
@@ -88,11 +94,13 @@ export function DiscoverChatDrawer({
   const [isStreaming, setIsStreaming] = useState(false);
   const [pendingUserText, setPendingUserText] = useState<string | null>(null);
   const [streamText, setStreamText] = useState("");
-  const [activeToolCount, setActiveToolCount] = useState(0);
-  const [liveStatus, setLiveStatus] = useState("Thinking…");
+  const [streamThinking, setStreamThinking] = useState("");
+  const [streamTools, setStreamTools] = useState<ActivityStep[]>([]);
   const [streamCards, setStreamCards] = useState<DiscoverRecommendation[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [livePanelManual, setLivePanelManual] = useState<boolean | null>(null);
 
+  const needsThinkingBreakRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const threadMenuRef = useRef<HTMLDivElement>(null);
@@ -151,12 +159,20 @@ export function DiscoverChatDrawer({
     el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
   }, [input]);
 
-  // Keep conversation anchored to the newest bubble while streaming or sending.
+  // Keep conversation anchored to the newest bubble / step while streaming.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages.length, streamText, liveStatus, streamCards.length, pendingUserText, isStreaming]);
+  }, [
+    messages.length,
+    streamText,
+    streamThinking,
+    streamTools.length,
+    streamCards.length,
+    pendingUserText,
+    isStreaming,
+  ]);
 
   const sendMessage = async (rawText: string) => {
     const trimmed = rawText.trim();
@@ -165,9 +181,11 @@ export function DiscoverChatDrawer({
     setStreamError(null);
     setPendingUserText(trimmed);
     setStreamText("");
-    setActiveToolCount(0);
-    setLiveStatus("Thinking…");
+    setStreamThinking("");
+    setStreamTools([]);
     setStreamCards([]);
+    setLivePanelManual(null);
+    needsThinkingBreakRef.current = false;
     setIsStreaming(true);
 
     let resolvedThreadId = activeThreadId;
@@ -178,19 +196,43 @@ export function DiscoverChatDrawer({
           setStreamText((prev) => prev + event.text);
           break;
         case "thinkingDelta":
-          setLiveStatus((prev) => (prev === "Thinking…" ? prev : prev));
+          setStreamThinking((prev) => {
+            if (needsThinkingBreakRef.current && prev.trim().length > 0) {
+              needsThinkingBreakRef.current = false;
+              return `${prev.trimEnd()}\n\n${event.text}`;
+            }
+            needsThinkingBreakRef.current = false;
+            return prev + event.text;
+          });
           break;
         case "draftCleared":
-          // Discard any intermediate preamble text streamed before tool calls.
+          // Discard intermediate narration streamed before tool calls so only
+          // the final reply appears in the assistant bubble.
           setStreamText("");
+          needsThinkingBreakRef.current = true;
           break;
         case "toolStart":
           setStreamText("");
-          setActiveToolCount((n) => n + 1);
-          setLiveStatus(friendlyLiveStatus(event.label));
+          needsThinkingBreakRef.current = true;
+          setStreamTools((prev) => [
+            ...prev,
+            {
+              callId: event.callId,
+              label: event.label,
+              done: false,
+              ok: true,
+              summary: "",
+            },
+          ]);
           break;
         case "toolEnd":
-          setActiveToolCount((n) => Math.max(0, n - 1));
+          setStreamTools((prev) =>
+            prev.map((tool) =>
+              tool.callId === event.callId
+                ? { ...tool, done: true, ok: event.ok, summary: event.summary }
+                : tool,
+            ),
+          );
           break;
         case "cards":
           setStreamCards((prev) => {
@@ -232,9 +274,10 @@ export function DiscoverChatDrawer({
       setIsStreaming(false);
       setPendingUserText(null);
       setStreamText("");
-      setActiveToolCount(0);
-      setLiveStatus("Thinking…");
+      setStreamThinking("");
+      setStreamTools([]);
       setStreamCards([]);
+      setLivePanelManual(null);
       void queryClient.invalidateQueries({ queryKey: mediaQueryKeys.discoverThreads() });
       if (resolvedThreadId) {
         void queryClient.invalidateQueries({
@@ -277,7 +320,12 @@ export function DiscoverChatDrawer({
 
   if (!isOpen) return null;
 
-  const showLiveBubble = isStreaming && activeToolCount === 0 && streamText.trim().length > 0;
+  const hasActiveTools = streamTools.some((t) => !t.done);
+  const showLiveBubble = isStreaming && !hasActiveTools && streamText.trim().length > 0;
+  // Expanded while working so the user sees reasoning + every tool step live;
+  // gently folds into a 1-line summary once the final answer starts writing
+  // (unless the user explicitly toggled it).
+  const liveActivityOpen = livePanelManual ?? !showLiveBubble;
 
   return (
     <aside className="ds-drawer" aria-label="Discover AI assistant">
@@ -468,6 +516,13 @@ export function DiscoverChatDrawer({
                   key={msg.id}
                   className={cn("ds-msg-row", isUser ? "is-user" : "is-assistant")}
                 >
+                  {!isUser && (msg.toolEvents.length > 0 || Boolean(msg.reasoning)) && (
+                    <SavedActivityDisclosure
+                      toolEvents={msg.toolEvents}
+                      reasoning={msg.reasoning}
+                    />
+                  )}
+
                   {msg.content && (
                     <div className={cn("ds-bubble", isUser ? "is-user" : "is-assistant")}>
                       {isUser ? (
@@ -513,18 +568,17 @@ export function DiscoverChatDrawer({
 
             {isStreaming && (
               <div className="ds-msg-row is-assistant">
-                {showLiveBubble ? (
+                <LiveActivityPanel
+                  steps={streamTools}
+                  reasoning={streamThinking}
+                  isWritingFinal={showLiveBubble}
+                  expanded={liveActivityOpen}
+                  onToggle={() => setLivePanelManual(!liveActivityOpen)}
+                />
+
+                {showLiveBubble && (
                   <div className="ds-bubble is-assistant">
                     <ChatMarkdown content={streamText} />
-                  </div>
-                ) : (
-                  <div className="ds-typing-wrap" role="status" aria-live="polite">
-                    <div className="ds-typing-bubble" aria-hidden="true">
-                      <span className="ds-typing-dot" />
-                      <span className="ds-typing-dot" />
-                      <span className="ds-typing-dot" />
-                    </div>
-                    <span className="ds-typing-status">{liveStatus}</span>
                   </div>
                 )}
 
@@ -613,6 +667,203 @@ export function DiscoverChatDrawer({
       </form>
     </aside>
   );
+}
+
+function LiveActivityPanel({
+  steps,
+  reasoning,
+  isWritingFinal,
+  expanded,
+  onToggle,
+}: {
+  steps: ActivityStep[];
+  reasoning: string;
+  isWritingFinal: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const reasoningRef = useRef<HTMLDivElement>(null);
+  const stepsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    if (reasoningRef.current) {
+      reasoningRef.current.scrollTop = reasoningRef.current.scrollHeight;
+    }
+  }, [reasoning, expanded]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    if (stepsRef.current) {
+      stepsRef.current.scrollTop = stepsRef.current.scrollHeight;
+    }
+  }, [steps.length, expanded]);
+
+  const activeStep = [...steps].reverse().find((s) => !s.done) ?? null;
+  const hasReasoning = reasoning.trim().length > 0;
+  const hasDetails = steps.length > 0 || hasReasoning;
+
+  const heading = isWritingFinal
+    ? formatActivityLabel(steps.length, hasReasoning)
+    : activeStep
+      ? `${activeStep.label}…`
+      : hasReasoning
+        ? "Reasoning…"
+        : steps.length > 0
+          ? "Synthesizing recommendations…"
+          : "Thinking…";
+
+  return (
+    <div className={cn("ds-activity", !isWritingFinal && "is-live")}>
+      <button
+        type="button"
+        className="ds-activity-head"
+        disabled={!hasDetails}
+        onClick={onToggle}
+        aria-expanded={hasDetails ? expanded : undefined}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {isWritingFinal ? (
+            <Brain size={13} className="shrink-0 text-white/45" />
+          ) : (
+            <Loader2 size={13} className="shrink-0 animate-spin text-[var(--color-primary)]" />
+          )}
+          <span className="truncate font-medium text-white/80">{heading}</span>
+        </span>
+        {hasDetails && (
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-white/40">
+            {steps.length > 0 && !isWritingFinal && (
+              <span>
+                {steps.length} {steps.length === 1 ? "step" : "steps"}
+              </span>
+            )}
+            <ChevronRight
+              size={13}
+              className={cn("transition-transform duration-150", expanded && "rotate-90")}
+            />
+          </span>
+        )}
+      </button>
+
+      {expanded && hasDetails && (
+        <div className={cn("ds-activity-body", isWritingFinal && "is-card")}>
+          {steps.length > 0 && (
+            <div ref={stepsRef} className="ds-step-list custom-scrollbar">
+              {steps.map((step) => (
+                <StepTimelineRow key={step.callId} step={step} />
+              ))}
+            </div>
+          )}
+
+          {hasReasoning && (
+            <div className={cn("ds-reasoning-block", steps.length > 0 && "has-border")}>
+              <div className="ds-reasoning-label">
+                <Brain size={11} />
+                <span>Reasoning</span>
+              </div>
+              <div ref={reasoningRef} className="ds-reasoning-text custom-scrollbar">
+                {reasoning}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SavedActivityDisclosure({
+  toolEvents,
+  reasoning,
+}: {
+  toolEvents: ToolEventSummary[];
+  reasoning: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const hasReasoning = Boolean(reasoning && reasoning.trim().length > 0);
+  const label = formatActivityLabel(toolEvents.length, hasReasoning);
+
+  return (
+    <div className="ds-activity is-saved">
+      <button
+        type="button"
+        className="ds-activity-disclosure"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <Brain size={12} className="shrink-0 text-white/40" />
+        <span>{label}</span>
+        <ChevronRight
+          size={12}
+          className={cn("transition-transform duration-150", open && "rotate-90")}
+        />
+      </button>
+
+      {open && (
+        <div className="ds-activity-body is-card">
+          {toolEvents.length > 0 && (
+            <div className="ds-step-list custom-scrollbar">
+              {toolEvents.map((ev) => (
+                <StepTimelineRow
+                  key={ev.callId}
+                  step={{
+                    callId: ev.callId,
+                    label: ev.label,
+                    done: true,
+                    ok: ev.ok,
+                    summary: ev.summary,
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {hasReasoning && (
+            <div className={cn("ds-reasoning-block", toolEvents.length > 0 && "has-border")}>
+              <div className="ds-reasoning-label">
+                <Brain size={11} />
+                <span>Reasoning</span>
+              </div>
+              <div className="ds-reasoning-text custom-scrollbar">{reasoning}</div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StepTimelineRow({ step }: { step: ActivityStep }) {
+  const { bindTooltip } = useHoverTooltip();
+  return (
+    <div
+      className={cn("ds-step-row", !step.done && "is-running", step.done && !step.ok && "is-error")}
+      {...(step.done && step.summary.length > 26
+        ? bindTooltip(`${step.label} — ${step.summary}`, { side: "left", group: "discover-steps" })
+        : {})}
+    >
+      <span className="ds-step-icon" aria-hidden="true">
+        {!step.done ? (
+          <Loader2 size={11} className="animate-spin text-[var(--color-primary)]" />
+        ) : step.ok ? (
+          <Check size={11} className="text-emerald-400" strokeWidth={2.5} />
+        ) : (
+          <AlertCircle size={11} className="text-red-400" />
+        )}
+      </span>
+      <span className="ds-step-label">{step.label}</span>
+      {step.done && step.summary && (
+        <span className="ds-step-summary">{step.summary}</span>
+      )}
+    </div>
+  );
+}
+
+function formatActivityLabel(stepCount: number, hasReasoning: boolean): string {
+  const stepWord = stepCount === 1 ? "1 step" : `${stepCount} steps`;
+  if (hasReasoning && stepCount > 0) return `Thought · ${stepWord}`;
+  if (hasReasoning) return "Reasoning";
+  return stepWord;
 }
 
 function ChatMarkdown({ content }: { content: string }) {
