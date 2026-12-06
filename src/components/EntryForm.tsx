@@ -31,14 +31,15 @@ import { CoverImage } from "./CoverImage";
 import { CoverSearchModal } from "./CoverSearchModal";
 import { CoverFramingDialog } from "./CoverFramingDialog";
 import { coverFramingStyle, framedCoverSizing, parseCoverFraming, serializeCoverFraming } from "../lib/cover-framing";
-import { getCoverSearchAvailability } from "../lib/cover-search";
+import { getCoverSearchAvailability, type CoverCandidate } from "../lib/cover-search";
+import { recordDiscoverEntryLink } from "../lib/discover";
 import { formatDate, getLocalDateDaysAgo, getLocalTodayDate } from "../lib/dates";
 
 interface EntryFormProps {
   initialData?: MediaEntry | null;
   isOpen: boolean;
   onClose: () => void;
-  onSave: (data: Partial<MediaEntry>) => void | Promise<void>;
+  onSave: (data: Partial<MediaEntry>) => void | number | Promise<void | number>;
 }
 
 type FlagKey = "is_rewatch" | "own_local_copy" | "has_subtitles" | "is_platinum" | "is_early_access" | "is_expansion" | "is_completed";
@@ -218,9 +219,11 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
 
   // A cover picked in CoverSearchModal arrives pre-staged, exactly like a
   // manual file pick, so it flows through the same preview/commit path.
-  const handleCoverStaged = (staged: StagedCoverImport) => {
+  const pickedCoverCandidateRef = useRef<CoverCandidate | null>(null);
+  const handleCoverStaged = (staged: StagedCoverImport, candidate?: CoverCandidate) => {
     const previous = stagedCoverRef.current;
     stagedCoverRef.current = staged;
+    pickedCoverCandidateRef.current = candidate ?? null;
     setStagedCover(staged);
     setPreviewImage(staged.previewUrl);
     setFormData(prev => ({ ...prev, cover_framing: null }));
@@ -341,12 +344,27 @@ export function EntryForm({ initialData, isOpen, onClose, onSave }: EntryFormPro
       // Text still in the genre box counts, even if it never became a chip.
       const finalGenres = mergeGenres(genres, genreDraft);
 
-      await onSave({
+      const savedId = await onSave({
         ...formData,
         genre: finalGenres.length > 0 ? finalGenres.join(", ") : null,
         image_url: finalImageUrl,
         year_completed: yearCompleted
       });
+      const resolvedEntryId = typeof savedId === "number" ? savedId : initialData?.id;
+      const picked = pickedCoverCandidateRef.current;
+      pickedCoverCandidateRef.current = null;
+      if (resolvedEntryId != null && picked && formData.entry_type) {
+        const parsedYear = picked.subtitle && /^\d{4}$/.test(picked.subtitle.trim())
+          ? Number.parseInt(picked.subtitle.trim(), 10)
+          : null;
+        void recordDiscoverEntryLink({
+          entryId: resolvedEntryId,
+          entryType: formData.entry_type,
+          externalId: picked.id,
+          title: picked.title,
+          releaseYear: parsedYear,
+        });
+      }
       onClose();
     } catch (err) {
       // EntryForm is the single user-facing reporter for entry save failures:

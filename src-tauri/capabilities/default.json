@@ -48,6 +48,21 @@
       "allow": [
         {
           "url": "https://www.google.com/search*"
+        },
+        {
+          "url": "https://www.themoviedb.org/*"
+        },
+        {
+          "url": "https://anilist.co/*"
+        },
+        {
+          "url": "https://www.igdb.com/*"
+        },
+        {
+          "url": "https://rawg.io/*"
+        },
+        {
+          "url": "https://openlibrary.org/*"
         }
       ]
     },

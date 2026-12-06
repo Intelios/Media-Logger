@@ -299,7 +299,7 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
   const handleEntryCreated = async (entryData: Partial<MediaEntry>) => {
     try {
       // Save to database
-      await dbService.addEntry(entryData as Omit<MediaEntry, "id">);
+      const createdId = await dbService.addEntry(entryData as Omit<MediaEntry, "id">);
       setShowEntryForm(false);
 
       // Navigate to the year view for the new entry
@@ -308,6 +308,7 @@ export function Layout({ onPrefetchRoute }: LayoutProps) {
 
         window.dispatchEvent(new CustomEvent('entry-added', { detail: { year: entryData.year_completed } }));
       }
+      return createdId;
     } catch (error) {
       console.error("Failed to save entry:", error);
       // Rethrow so EntryForm knows the save failed: it keeps the form open and

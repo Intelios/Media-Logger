@@ -61,6 +61,21 @@ import {
     type McpCredentialSecret,
     type McpStatus,
 } from '../../lib/mcp';
+import {
+    clearDiscoverAiKey,
+    clearDiscoverCache,
+    fetchDiscoverModels,
+    getDiscoverAiConfig,
+    getDiscoverCacheStats,
+    resyncDiscoverRuntime,
+    saveDiscoverAiConfig,
+    setDiscoverGlobalAdultPolicy,
+    suspendDiscoverRuntime,
+    type DiscoverAiConfigView,
+    type DiscoverCacheStats,
+    type ModelOption,
+} from '../../lib/discover';
+import { invalidateMediaQueries, mediaQueryKeys } from '../../lib/query-client';
 import packageJson from '../../../package.json';
 import { IS_DATA_DIRECTORY_ISOLATED } from '../../lib/performance-mode';
 import { getImageCacheLimitGiB, initializeImageService, setImageCacheLimitGiB } from '../../lib/image-service';
@@ -178,6 +193,14 @@ export function useSettingsController(room: SettingsRoomId | null) {
     const [newCredential, setNewCredential] = useState<McpCredentialSecret | null>(null);
     const [showEndpointConfirm, setShowEndpointConfirm] = useState(false);
 
+    // ── Discover AI Assistant ────────────────────────────────────────────
+    const [discoverAiConfig, setDiscoverAiConfig] = useState<DiscoverAiConfigView | null>(null);
+    const [discoverCacheStats, setDiscoverCacheStats] = useState<DiscoverCacheStats | null>(null);
+    const [discoverAiBusy, setDiscoverAiBusy] = useState(false);
+    const [discoverAiError, setDiscoverAiError] = useState<string | null>(null);
+    const [discoverModels, setDiscoverModels] = useState<ModelOption[]>([]);
+    const [isFetchingDiscoverModels, setIsFetchingDiscoverModels] = useState(false);
+
     useEffect(() => {
         let cancelled = false;
         void Promise.all([getName(), getVersion(), getIdentifier()])
@@ -208,6 +231,13 @@ export function useSettingsController(room: SettingsRoomId | null) {
             .catch((error: unknown) => {
                 if (!cancelled) setMcpLoadError(String(error));
             });
+        void getDiscoverAiConfig()
+            .then((config) => {
+                if (!cancelled) setDiscoverAiConfig(config);
+            })
+            .catch((error: unknown) => {
+                if (!cancelled) setDiscoverAiError(String(error));
+            });
         return () => {
             cancelled = true;
         };
@@ -225,10 +255,17 @@ export function useSettingsController(room: SettingsRoomId | null) {
         let cancelled = false;
         const refresh = async () => {
             try {
-                const [status, accessLog] = await Promise.all([getMcpStatus(), getMcpAccessLog()]);
+                const [status, accessLog, aiConfig, cacheStats] = await Promise.all([
+                    getMcpStatus(),
+                    getMcpAccessLog(),
+                    getDiscoverAiConfig(),
+                    getDiscoverCacheStats().catch(() => null),
+                ]);
                 if (cancelled) return;
                 setMcpStatus(status);
                 setMcpAccessLog(accessLog);
+                setDiscoverAiConfig(aiConfig);
+                if (cacheStats) setDiscoverCacheStats(cacheStats);
                 setMcpLoadError(null);
             } catch (error) {
                 if (!cancelled) setMcpLoadError(String(error));
@@ -320,6 +357,9 @@ export function useSettingsController(room: SettingsRoomId | null) {
                 const status = await setMcpGlobalAdultEnabled(false);
                 setMcpStatus(status);
                 setMcpLoadError(null);
+                void setDiscoverGlobalAdultPolicy(false)
+                    .then(setDiscoverAiConfig)
+                    .catch(() => {});
 
                 setAdultMediaEnabled(false);
                 setAdultMediaEnabledState(false);
@@ -331,6 +371,9 @@ export function useSettingsController(room: SettingsRoomId | null) {
             // fail-closed until its native policy update succeeds.
             setAdultMediaEnabled(true);
             setAdultMediaEnabledState(true);
+            void setDiscoverGlobalAdultPolicy(true)
+                .then(setDiscoverAiConfig)
+                .catch(() => {});
             try {
                 const status = await setMcpGlobalAdultEnabled(true);
                 setMcpStatus(status);
@@ -562,6 +605,114 @@ export function useSettingsController(room: SettingsRoomId | null) {
         }
     };
 
+    // ── Discover AI Assistant ────────────────────────────────────────────
+
+    const saveDiscoverAiConnection = async (baseUrl: string, apiKey: string | undefined, model: string) => {
+        if (discoverAiBusy) return;
+        setDiscoverAiBusy(true);
+        setDiscoverAiError(null);
+        try {
+            const view = await saveDiscoverAiConfig({
+                baseUrl,
+                ...(apiKey !== undefined ? { apiKey } : {}),
+                model,
+            });
+            setDiscoverAiConfig(view);
+            void invalidateMediaQueries(mediaQueryKeys.discoverAiConfig());
+            showToast('Discover AI settings saved');
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setDiscoverAiError(message);
+            showToast('Could not save Discover AI settings');
+        } finally {
+            setDiscoverAiBusy(false);
+        }
+    };
+
+    const clearDiscoverAiApiKey = async () => {
+        if (discoverAiBusy) return;
+        setDiscoverAiBusy(true);
+        setDiscoverAiError(null);
+        try {
+            const view = await clearDiscoverAiKey();
+            setDiscoverAiConfig(view);
+            void invalidateMediaQueries(mediaQueryKeys.discoverAiConfig());
+            showToast('Discover AI key removed');
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setDiscoverAiError(message);
+        } finally {
+            setDiscoverAiBusy(false);
+        }
+    };
+
+    const fetchDiscoverAvailableModels = async (baseUrl: string, apiKey?: string) => {
+        if (isFetchingDiscoverModels) return;
+        setIsFetchingDiscoverModels(true);
+        setDiscoverAiError(null);
+        try {
+            const models = await fetchDiscoverModels(baseUrl, apiKey);
+            setDiscoverModels(models);
+            showToast(models.length > 0 ? `Found ${models.length} models` : 'No models returned by endpoint');
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setDiscoverAiError(message);
+        } finally {
+            setIsFetchingDiscoverModels(false);
+        }
+    };
+
+    const toggleDiscoverAiNotes = async (includeNotes: boolean) => {
+        if (discoverAiBusy) return;
+        setDiscoverAiBusy(true);
+        setDiscoverAiError(null);
+        try {
+            const view = await saveDiscoverAiConfig({ includeNotes });
+            setDiscoverAiConfig(view);
+            void invalidateMediaQueries(mediaQueryKeys.discoverAiConfig());
+            showToast(includeNotes ? 'Discover AI can now read personal notes' : 'Personal notes excluded from Discover AI');
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setDiscoverAiError(message);
+        } finally {
+            setDiscoverAiBusy(false);
+        }
+    };
+
+    const toggleDiscoverAiAdult = async (adultOptIn: boolean) => {
+        if (discoverAiBusy) return;
+        setDiscoverAiBusy(true);
+        setDiscoverAiError(null);
+        try {
+            const view = await saveDiscoverAiConfig({ adultOptIn });
+            setDiscoverAiConfig(view);
+            void invalidateMediaQueries(mediaQueryKeys.discoverAiConfig());
+            showToast(adultOptIn ? 'Discover AI may read adult entries' : 'Adult entries excluded from Discover AI');
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setDiscoverAiError(message);
+        } finally {
+            setDiscoverAiBusy(false);
+        }
+    };
+
+    const clearDiscoverRecommendationCache = async () => {
+        if (discoverAiBusy) return;
+        setDiscoverAiBusy(true);
+        setDiscoverAiError(null);
+        try {
+            const stats = await clearDiscoverCache();
+            setDiscoverCacheStats(stats);
+            void invalidateMediaQueries(mediaQueryKeys.discover);
+            showToast('Discover cache cleared');
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setDiscoverAiError(message);
+        } finally {
+            setDiscoverAiBusy(false);
+        }
+    };
+
     // ── Library ──────────────────────────────────────────────────────────
 
     const chooseDataFolder = async () => {
@@ -582,11 +733,13 @@ export function useSettingsController(room: SettingsRoomId | null) {
             try {
                 const suspendedStatus = await suspendMcpRuntime();
                 setMcpStatus(suspendedStatus);
+                await suspendDiscoverRuntime();
                 setDataDirectory(selected);
                 await initializeImageService(true);
                 setCurrentPath(selected);
                 setIsCustomPath(true);
                 const mcpSynced = await syncMcpForDataDirectory();
+                void resyncDiscoverRuntime().catch(() => {});
                 showToast(mcpSynced
                     ? 'Data folder changed'
                     : 'Data folder changed; AI Access remains unavailable');
@@ -608,11 +761,13 @@ export function useSettingsController(room: SettingsRoomId | null) {
             const appDir = await appLocalDataDir();
             const suspendedStatus = await suspendMcpRuntime();
             setMcpStatus(suspendedStatus);
+            await suspendDiscoverRuntime();
             clearDataDirectory();
             await initializeImageService(true);
             setCurrentPath(appDir);
             setIsCustomPath(false);
             const mcpSynced = await syncMcpForDataDirectory();
+            void resyncDiscoverRuntime().catch(() => {});
             showToast(mcpSynced
                 ? 'Back to the default location'
                 : 'Default restored; AI Access remains unavailable');
@@ -865,6 +1020,20 @@ export function useSettingsController(room: SettingsRoomId | null) {
         setShowEndpointConfirm,
         chooseNewEndpoint,
         copyText,
+
+        // Discover AI Assistant
+        discoverAiConfig,
+        discoverCacheStats,
+        discoverAiBusy,
+        discoverAiError,
+        discoverModels,
+        isFetchingDiscoverModels,
+        saveDiscoverAiConnection,
+        clearDiscoverAiApiKey,
+        fetchDiscoverAvailableModels,
+        toggleDiscoverAiNotes,
+        toggleDiscoverAiAdult,
+        clearDiscoverRecommendationCache,
 
         // Library
         currentPath,

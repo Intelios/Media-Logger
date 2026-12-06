@@ -39,6 +39,12 @@ export const mediaQueryKeys = {
   // The picture chips' breakdown of a query's matches. Under `entries`, so any
   // entry write refreshes it alongside the results.
   searchFacets: (query: string) => ["media-logger", "entries", ...mediaQueryKeys.scope(), "search-facets", query] as const,
+  discover: ["media-logger", "discover"] as const,
+  discoverFeed: (params: object) => ["media-logger", "discover", ...mediaQueryKeys.scope(), "feed", params] as const,
+  discoverDismissed: () => ["media-logger", "discover", ...mediaQueryKeys.scope(), "dismissed"] as const,
+  discoverThreads: () => ["media-logger", "discover", ...mediaQueryKeys.scope(), "threads"] as const,
+  discoverThread: (threadId: string) => ["media-logger", "discover", ...mediaQueryKeys.scope(), "thread", threadId] as const,
+  discoverAiConfig: () => ["media-logger", "discover", "ai-config"] as const,
 };
 
 function getDatabaseGenerationKey(): string {
@@ -125,10 +131,14 @@ export function connectQueryInvalidationBridge(): () => void {
       invalidateMediaQueries(mediaQueryKeys.review),
       // A restore or reconnect swaps the backlog along with the entries.
       invalidateMediaQueries(mediaQueryKeys.backlog),
+      invalidateMediaQueries(mediaQueryKeys.discover),
     ]);
   });
   const disconnectBacklog = onBacklogMutated(() => {
-    void invalidateMediaQueries(mediaQueryKeys.backlog);
+    void Promise.all([
+      invalidateMediaQueries(mediaQueryKeys.backlog),
+      invalidateMediaQueries(mediaQueryKeys.discover),
+    ]);
   });
   return () => {
     window.removeEventListener(QUERY_INVALIDATION_EVENT, handleInvalidation);

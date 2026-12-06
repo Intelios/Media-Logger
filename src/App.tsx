@@ -5,6 +5,7 @@ import { Layout } from "./components/Layout";
 import { ThemeProvider } from "./lib/ThemeContext";
 import { useAnimationPause } from "./lib/useAnimationPause";
 import { useMcpLifecycle } from "./lib/mcp";
+import { useDiscoverLifecycle } from "./lib/discover";
 import { HoverTooltipProvider } from "./components/HoverTooltip";
 import { MutationErrorToast } from "./components/MutationErrorToast";
 import {
@@ -60,6 +61,7 @@ const routeChunks: Record<string, RouteChunk> = {
   settings: createPreloadableRoute(() => import("./pages/Settings")),
   review: createPreloadableRoute(() => import("./pages/Review")),
   backlog: createPreloadableRoute(() => import("./pages/Backlog")),
+  discover: createPreloadableRoute(() => import("./pages/Discover")),
 };
 
 // Development builds only. The literal `import.meta.env.MODE !== "production"`
@@ -84,6 +86,7 @@ const CollectionsPage = routeChunks.collections.Component;
 const SettingsPage = routeChunks.settings.Component;
 const ReviewPage = routeChunks.review.Component;
 const BacklogPage = routeChunks.backlog.Component;
+const DiscoverPage = routeChunks.discover.Component;
 const DebugPage = import.meta.env.MODE !== "production"
   ? routeChunks.debug?.Component
   : undefined;
@@ -99,6 +102,7 @@ function prefetchRouteChunk(pathname: string): void {
   else if (pathname.startsWith("/settings")) routeChunks.settings.preload();
   else if (pathname.startsWith("/review")) routeChunks.review.preload();
   else if (pathname.startsWith("/backlog")) routeChunks.backlog.preload();
+  else if (pathname.startsWith("/discover")) routeChunks.discover.preload();
   else if (import.meta.env.MODE !== "production" && pathname.startsWith("/debug")) {
     routeChunks.debug?.preload();
   }
@@ -172,6 +176,7 @@ function AppBootstrap() {
 function App() {
   useAnimationPause();
   useMcpLifecycle();
+  useDiscoverLifecycle();
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -197,6 +202,7 @@ function App() {
                   <Route path="collections" element={<LazyRoute><CollectionsPage /></LazyRoute>} />
                   <Route path="backlog" element={<LazyRoute><BacklogPage /></LazyRoute>} />
                   <Route path="review" element={<LazyRoute><ReviewPage /></LazyRoute>} />
+                  <Route path="discover" element={<LazyRoute><DiscoverPage /></LazyRoute>} />
                   <Route path="settings" element={<LazyRoute><SettingsPage /></LazyRoute>} />
 
                   {/* Development builds only — absent from release bundles */}

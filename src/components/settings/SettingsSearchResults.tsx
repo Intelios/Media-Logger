@@ -198,6 +198,42 @@ function ResultControl({
                     Choose…
                 </button>
             );
+        case 'discoverAiEndpoint':
+            return (
+                <>
+                    {ctl.discoverAiConfig?.isReady ? <SavedTag>Ready</SavedTag> : <NeedsKey />}
+                    {open('ai', ctl.discoverAiConfig?.isReady ? 'Edit' : 'Set up')}
+                </>
+            );
+        case 'discoverAiNotes':
+            return (
+                <SettingSwitch
+                    checked={Boolean(ctl.discoverAiConfig?.includeNotes)}
+                    disabled={!ctl.discoverAiConfig || ctl.discoverAiBusy}
+                    onChange={(next) => void ctl.toggleDiscoverAiNotes(next)}
+                    label="Include personal notes in Discover AI"
+                />
+            );
+        case 'discoverAiAdult':
+            return (
+                <SettingSwitch
+                    checked={adult && Boolean(ctl.discoverAiConfig?.adultOptIn)}
+                    disabled={!adult || !ctl.discoverAiConfig || ctl.discoverAiBusy}
+                    onChange={(next) => void ctl.toggleDiscoverAiAdult(next)}
+                    label="Share adult titles with Discover AI"
+                />
+            );
+        case 'discoverCache':
+            return (
+                <button
+                    type="button"
+                    className="st-btn"
+                    disabled={ctl.discoverAiBusy}
+                    onClick={() => void ctl.clearDiscoverRecommendationCache()}
+                >
+                    Clear cache
+                </button>
+            );
         case 'dataFolder':
             return (
                 <>

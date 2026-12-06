@@ -19,7 +19,7 @@ interface CoverSearchModalProps {
   onClose: () => void;
   entryType: string;
   initialQuery: string;
-  onStaged: (staged: StagedCoverImport) => void;
+  onStaged: (staged: StagedCoverImport, candidate?: CoverCandidate) => void;
 }
 
 type SearchStatus = "idle" | "loading" | "results" | "empty" | "error";
@@ -87,7 +87,7 @@ export function CoverSearchModal({
     setPickError(null);
     try {
       const staged = await stageCoverFromUrl(candidate.originalUrl);
-      onStaged(staged);
+      onStaged(staged, candidate);
       onClose();
     } catch (error) {
       setPickError(error instanceof Error ? error.message : String(error));

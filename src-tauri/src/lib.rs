@@ -1,6 +1,7 @@
 mod cover_search;
 mod database;
 mod debug_tools;
+mod discover;
 #[cfg(target_os = "macos")]
 mod glass;
 mod image_service;
@@ -1576,7 +1577,27 @@ pub fn run() {
             mcp::mcp_get_access_log,
             mcp::mcp_clear_access_log,
             mcp::mcp_suspend_runtime,
-            mcp::mcp_choose_new_endpoint
+            mcp::mcp_choose_new_endpoint,
+            discover::discover_sync_runtime,
+            discover::discover_suspend_runtime,
+            discover::discover_set_global_adult_policy,
+            discover::discover_get_recommendations,
+            discover::discover_dismiss_item,
+            discover::discover_undismiss_item,
+            discover::discover_list_dismissed,
+            discover::discover_record_entry_link,
+            discover::discover_clear_cache,
+            discover::discover_get_cache_stats,
+            discover::discover_get_ai_config,
+            discover::discover_save_ai_config,
+            discover::discover_clear_ai_key,
+            discover::discover_fetch_models,
+            discover::discover_list_threads,
+            discover::discover_get_thread,
+            discover::discover_create_thread,
+            discover::discover_delete_thread,
+            discover::discover_send_message,
+            discover::discover_cancel_run
         ])
         .on_window_event(|window, event| {
             #[cfg(target_os = "macos")]
@@ -1602,6 +1623,10 @@ pub fn run() {
             app.manage(image_service);
 
             let mcp_config_dir = app.path().app_config_dir()?;
+            let discover_state = discover::DiscoverState::from_config_dir(mcp_config_dir.clone())
+                .map_err(std::io::Error::other)?;
+            app.manage(discover_state);
+
             let mcp_state =
                 mcp::McpState::from_config_dir(mcp_config_dir).map_err(std::io::Error::other)?;
             app.manage(mcp_state);
@@ -1739,6 +1764,9 @@ pub fn run() {
                     .id("go_review")
                     .accelerator("CmdOrCtrl+9")
                     .build(app)?;
+                let go_discover = MenuItemBuilder::new("Discover")
+                    .id("go_discover")
+                    .build(app)?;
                 let go_settings = MenuItemBuilder::new("Settings")
                     .id("go_settings")
                     .accelerator("CmdOrCtrl+,")
@@ -1759,6 +1787,7 @@ pub fn run() {
                         &go_collections,
                         &go_backlog,
                         &go_review,
+                        &go_discover,
                         &PredefinedMenuItem::separator(app)?,
                         &go_settings,
                     ],
@@ -1879,6 +1908,9 @@ pub fn run() {
                 }
                 "go_review" => {
                     let _ = app.emit("menu-navigate", "/review");
+                }
+                "go_discover" => {
+                    let _ = app.emit("menu-navigate", "/discover");
                 }
                 "go_settings" => {
                     let _ = app.emit("menu-navigate", "/settings");

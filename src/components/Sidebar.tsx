@@ -8,6 +8,7 @@ import {
   Bookmark,
   Bug,
   ChevronDown,
+  Compass,
   Home,
   Layers,
   PanelLeft,
@@ -148,6 +149,7 @@ export function Sidebar({
               <SidebarLink to="/profiles" icon={Users} label="Profiles" shortcut={getShortcutLabel("5")} compact={isCompact} />
               <SidebarLink to="/collections" icon={Layers} label="Collections" shortcut={getShortcutLabel("7")} compact={isCompact} />
               <SidebarLink to="/review" icon={PartyPopper} label="Review" compact={isCompact} />
+              <SidebarLink to="/discover" icon={Compass} label="Discover" compact={isCompact} />
             </SidebarSection>
           </LayoutGroup>
         </nav>

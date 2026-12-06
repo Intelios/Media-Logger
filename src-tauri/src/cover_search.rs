@@ -101,7 +101,7 @@ fn log_error_chain(context: &str, error: &reqwest::Error) {
 /// Sends a request, retrying once over the IPv4-bound client when the first
 /// attempt dies at the transport level. The real error is logged so the dev
 /// console shows the actual failure instead of the sanitized UI message.
-async fn send_with_fallback(
+pub(crate) async fn send_with_fallback(
     state: &CoverSearchState,
     build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
 ) -> Result<reqwest::Response, reqwest::Error> {
@@ -132,7 +132,7 @@ fn required_credential(value: Option<String>, label: &str) -> Result<String, Str
         .ok_or_else(|| format!("A {label} is required for this media type. Add it in Settings → Cover Art."))
 }
 
-fn year_from_date(date: &str) -> Option<String> {
+pub(crate) fn year_from_date(date: &str) -> Option<String> {
     let year = date.get(..4)?;
     year.chars()
         .all(|c| c.is_ascii_digit())
@@ -554,15 +554,57 @@ async fn search_igdb(
 
 // Apicalypse search terms are double-quoted; strip the characters that would
 // break out of the quotes.
-fn igdb_search_term(query: &str) -> String {
+pub(crate) fn igdb_search_term(query: &str) -> String {
     query
         .chars()
         .map(|c| if c == '"' || c == '\\' { ' ' } else { c })
         .collect()
 }
 
-fn igdb_year(timestamp: i64) -> Option<String> {
+pub(crate) fn igdb_year(timestamp: i64) -> Option<String> {
     chrono::DateTime::from_timestamp(timestamp, 0).map(|datetime| datetime.format("%Y").to_string())
+}
+
+/// Runs one Apicalypse query against `/v4/games`, refreshing the app token
+/// once on a 401. Shared by cover search, synopsis, and Discover.
+pub(crate) async fn igdb_query_raw<T: serde::de::DeserializeOwned>(
+    state: &CoverSearchState,
+    client_id: &str,
+    client_secret: &str,
+    body: &str,
+) -> Result<Vec<T>, String> {
+    let mut force_refresh = false;
+    for _ in 0..2 {
+        let token = current_igdb_token(state, client_id, client_secret, force_refresh).await?;
+        let response = send_with_fallback(state, |client| {
+            client
+                .post("https://api.igdb.com/v4/games")
+                .header("Client-ID", client_id)
+                .header("Authorization", format!("Bearer {token}"))
+                .body(body.to_string())
+        })
+        .await
+        .map_err(|_| "IGDB request failed — check your network connection.".to_string())?;
+
+        let status = response.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            force_refresh = true;
+            continue;
+        }
+        if !status.is_success() {
+            return Err(format!("IGDB request failed (HTTP {status})."));
+        }
+        let text = response
+            .text()
+            .await
+            .map_err(|_| "IGDB returned an unreadable response.".to_string())?;
+        return serde_json::from_str(&text)
+            .map_err(|_| "IGDB returned an unexpected response.".to_string());
+    }
+    Err(
+        "IGDB rejected the app access token — verify the Client ID and Secret in Settings → Cover Art."
+            .to_string(),
+    )
 }
 
 /// Runs one Apicalypse query against `/v4/games`, refreshing the app token
@@ -769,7 +811,7 @@ pub async fn media_synopsis(
 /// Trims a provider synopsis to plain prose: drops HTML tags (AniList and
 /// RAWG leave `<br>`/`<i>` behind), decodes the few common entities, and
 /// collapses runs of blank lines. Empty results become `None`.
-fn clean_overview(raw: Option<String>) -> Option<String> {
+pub(crate) fn clean_overview(raw: Option<String>) -> Option<String> {
     let raw = raw?;
     let mut text = String::with_capacity(raw.len());
     let mut in_tag = false;
@@ -820,7 +862,7 @@ fn clean_overview(raw: Option<String>) -> Option<String> {
     (!cleaned.is_empty()).then_some(cleaned)
 }
 
-async fn fetch_json<T: serde::de::DeserializeOwned>(
+pub(crate) async fn fetch_json<T: serde::de::DeserializeOwned>(
     state: &CoverSearchState,
     provider: &str,
     build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,

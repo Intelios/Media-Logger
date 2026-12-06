@@ -52,6 +52,10 @@ export type SettingId =
     | 'mcpActivity'
     | 'mcpPrivacy'
     | 'mcpEndpoint'
+    | 'discoverAiEndpoint'
+    | 'discoverAiNotes'
+    | 'discoverAiAdult'
+    | 'discoverCache'
     | 'dataFolder'
     | 'backupExport'
     | 'backupImport'
@@ -88,6 +92,10 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     { id: 'mcpActivity', room: 'ai', label: 'Recent AI access', help: 'What each assistant asked for this session.', keywords: 'ai log activity history access audit' },
     { id: 'mcpPrivacy', room: 'ai', label: 'What assistants can see', help: 'Read-only. Notes, image paths and subtitle flags are never read.', keywords: 'ai privacy read only security data fields' },
     { id: 'mcpEndpoint', room: 'ai', label: 'Choose a new endpoint', help: 'Only if another app took the port.', keywords: 'port endpoint localhost repair url address' },
+    { id: 'discoverAiEndpoint', room: 'ai', label: 'Discover AI assistant', help: 'BYOK OpenAI-compatible Chat Completions URL, key, and model (supports local Ollama/LM Studio).', keywords: 'discover ai assistant chat openai openrouter ollama lm studio local llm model url api key recommendations' },
+    { id: 'discoverAiNotes', room: 'ai', label: 'Include personal notes in Discover AI', help: 'Off by default. Lets the in-app Discover assistant read entry notes.', keywords: 'discover ai notes privacy personal diary assistant' },
+    { id: 'discoverAiAdult', room: 'ai', label: 'Share adult titles with Discover AI', help: 'Off by default. Separate opt-in for the in-app Discover assistant.', keywords: 'discover ai adult nsfw sensitive assistant' },
+    { id: 'discoverCache', room: 'ai', label: 'Clear Discover cache', help: 'Clears cached recommendation graphs in discover.db; keeps dismissals and saved chats.', keywords: 'discover cache clear recommendations refresh' },
     { id: 'dataFolder', room: 'library', label: 'Data folder', help: 'Where your database and images live.', keywords: 'data folder directory icloud location path database storage move finder' },
     { id: 'backupExport', room: 'library', label: 'Back up everything', help: 'ZIP with your images, or JSON data only.', keywords: 'backup back up export save zip json copy' },
     { id: 'backupImport', room: 'library', label: 'Restore from a backup', help: 'Entries that already match are skipped.', keywords: 'import restore backup zip json load' },

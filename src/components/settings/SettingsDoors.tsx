@@ -61,10 +61,16 @@ function coversSummary(ctl: SettingsController): [string, string] {
 
 function aiSummary(ctl: SettingsController): [string, string] {
     const status = ctl.mcpStatus;
-    if (!status) return [ctl.mcpError ? 'Unavailable' : 'Loading', 'Connections are managed here'];
-    const state = status.enabled ? getMcpStateLabel(status.runtimeState) : 'Off';
-    const count = status.credentials.length;
-    return [state, count === 0 ? 'No assistants connected' : count === 1 ? '1 assistant connected' : `${count} assistants connected`];
+    const discover = ctl.discoverAiConfig;
+    const mcpLine = !status
+        ? (ctl.mcpError ? 'MCP unavailable' : 'Loading…')
+        : status.enabled
+            ? `MCP ${getMcpStateLabel(status.runtimeState).toLowerCase()} · ${status.credentials.length} connected`
+            : 'MCP off';
+    const discoverLine = discover?.isReady
+        ? `Discover AI · ${discover.model}`
+        : 'Discover AI not configured';
+    return [discoverLine, mcpLine];
 }
 
 export function SettingsDoors({ ctl, onOpen }: { ctl: SettingsController; onOpen: (room: SettingsRoomId) => void }) {
