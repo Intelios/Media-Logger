@@ -84,8 +84,16 @@ clients on the same computer — Codex, VS Code, OpenCode. Disabled by default; 
 
 - Binds to `127.0.0.1` only, with a per-client bearer token. No outbound network requests.
 - Personal notes, image paths, and ownership flags are never queried or returned.
-- Tools can search, inspect, summarize, and list your backlog — never add, edit, or delete.
+- Read-only tools — never add, edit, or delete:
+  - `get_taste_profile`: one compact brief for recommendations (top genres, favourite creators
+    and franchises, top-rated titles, award winners, and backlog titles not to repeat).
+  - `search_media`, `get_media_details`, `summarize_library`, `list_backlog`.
+  - `list_top_creators`: who or what you log most or rate highest, by role. Hidden profiles
+    stay hidden.
+  - `list_collections`, `get_collection`, `list_awards`.
 - Adult entries require both the app-wide Adult Media setting and a separate MCP opt-in.
+- Stateless: each request stands alone, so connections survive idle time, relaunches, and
+  setting changes without the client reconnecting.
 
 For OpenCode, merge the generated `mcp` object into `~/.config/opencode/opencode.json`, restart
 OpenCode, and verify with `opencode mcp list`. The client will report the app unavailable while
