@@ -203,6 +203,21 @@ function escapeTomlBasicString(value: string): string {
         .replace(/\r/g, '\\r');
 }
 
+export type McpSetupField = { label: string; value: string };
+
+/**
+ * WackCode has no config file to paste: its Settings › MCP servers form
+ * (New server › HTTP) takes these values one field at a time.
+ */
+export function buildWackCodeMcpFields(secret: McpCredentialSecret): McpSetupField[] {
+    return [
+        { label: 'Name', value: 'Media Logger' },
+        { label: 'URL', value: secret.endpoint },
+        { label: 'Header name', value: 'Authorization' },
+        { label: 'Header value', value: `Bearer ${secret.token}` },
+    ];
+}
+
 /** Copyable Codex `config.toml` fragment; this never edits Codex settings. */
 export function buildCodexMcpConfig(secret: McpCredentialSecret): string {
     const endpoint = escapeTomlBasicString(secret.endpoint);

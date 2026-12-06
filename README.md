@@ -79,7 +79,7 @@ type-specific metadata like platform, franchise, series, author, artist, or dire
 ## AI Access (Local MCP)
 
 Media Logger can expose a small, read-only [MCP](https://modelcontextprotocol.io/) server to AI
-clients on the same computer — Codex, VS Code, OpenCode. Disabled by default; enabled from
+clients on the same computer — WackCode, Codex, VS Code, OpenCode. Disabled by default; enabled from
 **Settings → AI Access**.
 
 - Binds to `127.0.0.1` only, with a per-client bearer token. No outbound network requests.

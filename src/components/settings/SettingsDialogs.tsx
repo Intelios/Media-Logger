@@ -1,6 +1,11 @@
 import { AlertCircle, CheckCircle2, Copy, KeyRound, ShieldCheck } from 'lucide-react';
 import { BACKUP_TABLE_NAMES, type BackupTableName } from '../../lib/csv-logic';
-import { buildCodexMcpConfig, buildOpenCodeMcpConfig, buildVsCodeMcpConfig } from '../../lib/mcp';
+import {
+    buildCodexMcpConfig,
+    buildOpenCodeMcpConfig,
+    buildVsCodeMcpConfig,
+    buildWackCodeMcpFields,
+} from '../../lib/mcp';
 import { CleanupImagesModal } from '../CleanupImagesModal';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { SettingsController } from './useSettingsController';
@@ -124,6 +129,34 @@ function CredentialDialog({ ctl }: { ctl: SettingsController }) {
                         </button>
                     </div>
                     <code className="st-secret">{credential.token}</code>
+                </div>
+
+                <div className="st-setup-field">
+                    <div className="st-setup-head">
+                        <div>
+                            <h3>WackCode</h3>
+                            <p>In WackCode, open Settings › MCP servers › New server, choose HTTP, and fill in each field.</p>
+                        </div>
+                    </div>
+                    <dl className="st-fields">
+                        {buildWackCodeMcpFields(credential).map((field) => (
+                            <div className="st-fields-row" key={field.label}>
+                                <dt>{field.label}</dt>
+                                <dd>
+                                    <code>{field.value}</code>
+                                    <button
+                                        type="button"
+                                        className="st-btn"
+                                        aria-label={`Copy WackCode ${field.label.toLowerCase()}`}
+                                        onClick={() => void ctl.copyText(field.value, `WackCode ${field.label.toLowerCase()}`)}
+                                    >
+                                        <Copy size={13} />
+                                        Copy
+                                    </button>
+                                </dd>
+                            </div>
+                        ))}
+                    </dl>
                 </div>
 
                 {fields.map((field) => (
