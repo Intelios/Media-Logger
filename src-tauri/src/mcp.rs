@@ -32,7 +32,7 @@ use rand::RngCore;
 use rmcp::{
     Json, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::Extension, wrapper::Parameters},
-    model::{Implementation, ServerCapabilities, ServerInfo},
+    model::{Implementation, ServerCapabilities, ServerConfig},
     schemars, tool, tool_handler, tool_router,
     transport::streamable_http_server::{
         StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
@@ -462,10 +462,12 @@ impl McpState {
         // self-contained, so there is no session to expire while idle, to lose
         // on an app relaunch, or to break when this listener restarts. The
         // server never pushes notifications, so sessions would buy nothing.
-        // GET and DELETE answer 405, which the MCP spec allows.
+        // GET and DELETE answer 405, which the MCP spec allows. Protocol
+        // 2026-07-28 is always stateless; this keeps older clients there too.
         let server_config = StreamableHttpServerConfig::default()
-            .with_stateful_mode(false)
+            .with_legacy_session_mode(false)
             .with_json_response(true)
+            .with_max_request_body_bytes(MAX_REQUEST_BYTES)
             .with_allowed_hosts([format!("127.0.0.1:{port}")])
             .with_cancellation_token(cancellation.child_token());
         let service: StreamableHttpService<MediaLoggerMcp, NeverSessionManager> =
@@ -1757,8 +1759,8 @@ impl MediaLoggerMcp {
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for MediaLoggerMcp {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(
                 Implementation::new("media-logger", env!("CARGO_PKG_VERSION"))
                     .with_title("Media Logger")
