@@ -91,6 +91,7 @@ pub struct SeedEntry {
     pub score: Option<f64>,
     pub completion_year: Option<i32>,
     pub genres: Vec<String>,
+    pub series: Option<String>,
     pub director: Option<String>,
     pub author: Option<String>,
     pub artist: Option<String>,
@@ -339,27 +340,108 @@ pub fn normalize_core_title(raw: &str) -> String {
     out.trim().to_string()
 }
 
+/// Strips trailing season/part/cour markers (`: S1`, `- S2`, `Season 3`,
+/// `Part 2`, `2nd Season`, `(S1)`, etc.) while preserving display casing so
+/// provider searches (TMDB, AniList, IGDB) match the canonical show/series.
+pub fn strip_season_markers(raw: &str) -> String {
+    let mut current = raw.trim().to_string();
+    loop {
+        let trimmed = current.trim_end();
+        let stripped = strip_one_trailing_season(trimmed);
+        if stripped.len() == trimmed.len() {
+            break;
+        }
+        let cleaned = stripped
+            .trim_end_matches(|c: char| matches!(c, ':' | '-' | '–' | '—' | '/' | '|' | ' '))
+            .trim();
+        if cleaned.is_empty() {
+            break;
+        }
+        current = cleaned.to_string();
+    }
+    current
+}
+
+fn strip_one_trailing_season(text: &str) -> &str {
+    // Handle parenthesized trailing marker like "(S1)" or "(Season 2)".
+    if let Some(open) = text.rfind('(')
+        && text.ends_with(')')
+    {
+        let inner = text[open + 1..text.len() - 1].trim();
+        if is_season_phrase(inner) {
+            return &text[..open];
+        }
+    }
+
+    // Handle trailing segment after a separator like ": S1", " - Season 2".
+    for sep in [":", " - ", " – ", " — "] {
+        if let Some(pos) = text.rfind(sep) {
+            let tail = text[pos + sep.len()..].trim();
+            if is_season_phrase(tail) {
+                return &text[..pos];
+            }
+        }
+    }
+
+    // Handle bare trailing tokens like "Severance S1" or "Attack on Titan Season 4".
+    let words: Vec<(usize, &str)> = text
+        .split_whitespace()
+        .map(|w| {
+            let offset = w.as_ptr() as usize - text.as_ptr() as usize;
+            (offset, w)
+        })
+        .collect();
+    if words.len() >= 3 {
+        let tail2 = &text[words[words.len() - 2].0..];
+        if is_season_phrase(tail2) {
+            return &text[..words[words.len() - 2].0];
+        }
+    }
+    if words.len() >= 2 {
+        let tail1 = words[words.len() - 1].1;
+        if is_season_phrase(tail1) {
+            return &text[..words[words.len() - 1].0];
+        }
+    }
+    text
+}
+
+fn is_season_phrase(raw: &str) -> bool {
+    let norm = normalize_core_title(raw);
+    if norm.is_empty() {
+        return false;
+    }
+    let parts: Vec<&str> = norm.split_whitespace().collect();
+    match parts.as_slice() {
+        [single] => {
+            if let Some(digits) = single.strip_prefix('s') {
+                !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+            } else {
+                false
+            }
+        }
+        [kind, num] => {
+            let is_kind = matches!(*kind, "season" | "part" | "series" | "cour" | "vol" | "volume");
+            let is_num = num.chars().all(|c| c.is_ascii_digit())
+                || matches!(*num, "i" | "ii" | "iii" | "iv" | "v" | "vi");
+            if is_kind && is_num {
+                return true;
+            }
+            // "2nd season", "3rd season", "final season"
+            let is_ordinal = *kind == "final"
+                || kind.ends_with("st")
+                || kind.ends_with("nd")
+                || kind.ends_with("rd")
+                || kind.ends_with("th");
+            is_ordinal && matches!(*num, "season" | "part" | "cour")
+        }
+        ["final", "season", "part", num] => num.chars().all(|c| c.is_ascii_digit()),
+        _ => false,
+    }
+}
+
 fn strip_trailing_season(normalized: &str) -> String {
-    let tokens: Vec<&str> = normalized.split_whitespace().collect();
-    if tokens.len() >= 3 {
-        let second_last = tokens[tokens.len() - 2];
-        let last = tokens[tokens.len() - 1];
-        if matches!(second_last, "season" | "part" | "series" | "cour")
-            && last.chars().all(|c| c.is_ascii_digit())
-        {
-            return tokens[..tokens.len() - 2].join(" ");
-        }
-    }
-    if tokens.len() >= 2 {
-        let last = tokens[tokens.len() - 1];
-        if let Some(digits) = last.strip_prefix('s')
-            && !digits.is_empty()
-            && digits.chars().all(|c| c.is_ascii_digit())
-        {
-            return tokens[..tokens.len() - 1].join(" ");
-        }
-    }
-    normalized.to_string()
+    normalize_core_title(&strip_season_markers(normalized))
 }
 
 fn push_adult_filter(query: &mut QueryBuilder<'_, Sqlite>, column: &str, include_adult: bool) {
@@ -470,17 +552,24 @@ pub enum SeedSource {
 }
 
 /// Fetches non-adult library entries eligible as recommendation seeds for the
-/// Discover feed, ordered by signal strength.
+/// Discover feed, ordered by signal strength. In `ForYou` mode, multiple
+/// seasons of the same show/anime are collapsed into one distinct seed so
+/// multi-season series don't crowd out the rest of the library.
 pub async fn query_seed_entries(
     pool: &SqlitePool,
     source: &SeedSource,
     entry_types: &[String],
     limit: usize,
 ) -> Result<Vec<SeedEntry>, String> {
+    let fetch_limit = if matches!(source, SeedSource::ForYou) {
+        (limit * 5).max(40)
+    } else {
+        limit
+    };
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT e.id, e.name, COALESCE(e.entry_type, '') AS entry_type, \
          CAST(e.review_score AS REAL) AS review_score, e.year_completed, \
-         e.genre, e.director, e.author, e.artist, \
+         e.genre, e.series, e.director, e.author, e.artist, \
          COALESCE(e.is_rewatch, 0) AS is_rewatch, COALESCE(e.is_platinum, 0) AS is_platinum, \
          (SELECT COUNT(*) FROM award_winners aw WHERE aw.media_id = e.id) AS award_count \
          FROM entries e ",
@@ -520,7 +609,7 @@ pub async fn query_seed_entries(
         SeedSource::ForYou => {
             // Prioritise high-rated entries, award winners, rewatches/platinums, and recent logs.
             query.push(
-                " AND (e.review_score IS NULL OR e.review_score >= 7.0) \
+                " AND (e.review_score IS NULL OR e.review_score >= 6.5) \
                  ORDER BY \
                    (COALESCE(e.review_score, 7.5) \
                     + CASE WHEN award_count > 0 THEN 1.25 ELSE 0 END \
@@ -529,7 +618,7 @@ pub async fn query_seed_entries(
             );
         }
     }
-    query.push(" LIMIT ").push_bind(limit as i64);
+    query.push(" LIMIT ").push_bind(fetch_limit as i64);
 
     let rows = query
         .build_query_as::<SeedRow>()
@@ -537,7 +626,7 @@ pub async fn query_seed_entries(
         .await
         .map_err(|_| "Failed to read library seeds.".to_string())?;
 
-    Ok(rows
+    let mut seeds: Vec<SeedEntry> = rows
         .into_iter()
         .map(|row| SeedEntry {
             id: row.id,
@@ -546,6 +635,7 @@ pub async fn query_seed_entries(
             score: row.review_score.filter(|v| v.is_finite()),
             completion_year: row.year_completed,
             genres: normalize_genres(row.genre.as_deref()),
+            series: row.series.filter(|s| !s.trim().is_empty()),
             director: row.director.filter(|s| !s.trim().is_empty()),
             author: row.author.filter(|s| !s.trim().is_empty()),
             artist: row.artist.filter(|s| !s.trim().is_empty()),
@@ -553,7 +643,39 @@ pub async fn query_seed_entries(
             is_platinum: row.is_platinum != 0,
             award_count: row.award_count,
         })
-        .collect())
+        .collect();
+
+    if matches!(source, SeedSource::ForYou) {
+        seeds = dedupe_distinct_series(seeds, limit);
+    } else {
+        seeds.truncate(limit);
+    }
+    Ok(seeds)
+}
+
+pub fn dedupe_distinct_series(seeds: Vec<SeedEntry>, limit: usize) -> Vec<SeedEntry> {
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut out = Vec::with_capacity(limit.min(seeds.len()));
+    for seed in seeds {
+        let base_title = seed
+            .series
+            .as_deref()
+            .map(strip_season_markers)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| strip_season_markers(&seed.title));
+        let key = (
+            type_bucket(&seed.entry_type).to_string(),
+            normalize_core_title(&base_title),
+        );
+        if !key.1.is_empty() && !seen.insert(key) {
+            continue;
+        }
+        out.push(seed);
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
 }
 
 /// Genres heavily represented in the user's low-rated entries (<= 5.5) for soft
@@ -1162,6 +1284,7 @@ struct SeedRow {
     review_score: Option<f64>,
     year_completed: Option<i32>,
     genre: Option<String>,
+    series: Option<String>,
     director: Option<String>,
     author: Option<String>,
     artist: Option<String>,
@@ -1285,6 +1408,47 @@ mod tests {
         assert!(dedup.contains_any("Movie", &["Matrix"]));
         assert!(dedup.contains_any("Anime", &["Attack on Titan", "Shingeki no Kyojin"]));
         assert!(!dedup.contains_any("Game", &["Mr Robot"]));
+    }
+
+    #[test]
+    fn strips_season_markers_and_dedupes_multi_season_seeds() {
+        assert_eq!(strip_season_markers("Severance: S1"), "Severance");
+        assert_eq!(strip_season_markers("Star Wars: Andor: S2"), "Star Wars: Andor");
+        assert_eq!(strip_season_markers("Bocchi The Rock!: S1"), "Bocchi The Rock!");
+        assert_eq!(strip_season_markers("Attack On Titan: Season 4 Part 2"), "Attack On Titan");
+        assert_eq!(strip_season_markers("You: S5"), "You");
+
+        let make = |id: i64, title: &str| SeedEntry {
+            id,
+            title: title.into(),
+            entry_type: "Show".into(),
+            score: Some(9.0),
+            completion_year: Some(2025),
+            genres: vec![],
+            series: None,
+            director: None,
+            author: None,
+            artist: None,
+            is_rewatch: false,
+            is_platinum: false,
+            award_count: 0,
+        };
+        let deduped = dedupe_distinct_series(
+            vec![
+                make(1, "Severance: S1"),
+                make(2, "Severance: S2"),
+                make(3, "Star Wars: Andor: S1"),
+                make(4, "Star Wars: Andor: S2"),
+                make(5, "Adolescence"),
+                make(6, "You: S5"),
+            ],
+            4,
+        );
+        let titles: Vec<&str> = deduped.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec!["Severance: S1", "Star Wars: Andor: S1", "Adolescence", "You: S5"]
+        );
     }
 
     #[test]

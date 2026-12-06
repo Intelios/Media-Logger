@@ -126,12 +126,12 @@ pub async fn build_discover_feed(
         _ => SeedSource::ForYou,
     };
 
-    // Select balanced seeds per requested entry type so one prolific type does
-    // not crowd out the others in "All" mode.
+    // Select balanced distinct seeds per requested entry type so one prolific
+    // type or multi-season show does not crowd out the rest of the library.
     let per_type_limit = if matches!(seed_source, SeedSource::ForYou) {
-        if requested_types.len() > 1 { 4 } else { 8 }
+        if requested_types.len() > 1 { 5 } else { 10 }
     } else {
-        8
+        10
     };
 
     let mut seeds: Vec<SeedEntry> = Vec::new();
@@ -209,8 +209,11 @@ pub async fn build_discover_feed(
         let store_ref = store.clone();
         let creds = request.credentials.clone();
         let sem = Arc::clone(&semaphore);
+        let force_refresh = request.force_refresh;
         link_tasks.push(async move {
-            if let Ok(Some(existing)) = store_ref.get_entry_link(seed.id, provider).await {
+            if let Ok(Some(existing)) = store_ref.get_entry_link(seed.id, provider).await
+                && (!force_refresh || existing.confidence >= 0.9)
+            {
                 return Ok::<_, String>(Some((seed, provider.to_string(), existing.external_id)));
             }
             let _permit = sem
@@ -229,13 +232,17 @@ pub async fn build_discover_feed(
         });
     }
 
+    let mut seen_linked_seeds: HashSet<(String, String)> = HashSet::new();
     for result in futures::future::join_all(link_tasks).await {
         match result {
             Ok(Some((seed, provider, ext_id))) => {
                 excluded_external.insert((provider.clone(), ext_id.clone()));
+                if !seen_linked_seeds.insert((provider.clone(), ext_id.clone())) {
+                    continue;
+                }
                 seeds_used.push(SeedMatch {
                     entry_id: seed.id,
-                    title: seed.title.clone(),
+                    title: super::library::strip_season_markers(&seed.title),
                     score: seed.score,
                 });
                 linked_seeds.push((seed, provider, ext_id));
@@ -347,7 +354,7 @@ pub async fn build_discover_feed(
             if entry.seen_seed_ids.insert(seed.id) {
                 entry.seeds.push(SeedMatch {
                     entry_id: seed.id,
-                    title: seed.title.clone(),
+                    title: super::library::strip_season_markers(&seed.title),
                     score: seed.score,
                 });
             }

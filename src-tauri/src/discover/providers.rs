@@ -13,7 +13,7 @@ use crate::cover_search::{
 };
 
 use super::{
-    library::{SeedEntry, normalize_core_title},
+    library::{SeedEntry, normalize_core_title, strip_season_markers},
     store::{CatalogItem, EntryLink, RecommendationEdge, now_rfc3339},
 };
 
@@ -215,6 +215,59 @@ pub async fn resolve_seed_link(
     }))
 }
 
+/// Generates ordered search query candidates for a library entry title:
+/// 1. Title with trailing season/part markers removed (`"Severance: S1"` -> `"Severance"`).
+/// 2. Explicit `series` field if populated and distinct.
+/// 3. Subtitle after a franchise prefix (`"Star Wars: Andor"` -> `"Andor"`,
+///    `"Star Wars: Episode IV: A New Hope"` -> `"A New Hope"`).
+/// 4. Separator-normalized variant (`"Persona 3 - Reload"` -> `"Persona 3 Reload"`,
+///    `"The Perfect Neighbour"` -> `"The Perfect Neighbor"`).
+pub(crate) fn search_query_candidates(seed: &SeedEntry) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push_unique = |candidate: String| {
+        let trimmed = candidate.trim();
+        if trimmed.len() >= 2
+            && !out
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(trimmed))
+        {
+            out.push(trimmed.to_string());
+        }
+    };
+
+    let stripped = strip_season_markers(&seed.title);
+    push_unique(stripped.clone());
+
+    if let Some(series) = seed.series.as_deref() {
+        push_unique(strip_season_markers(series));
+    }
+
+    // Dash-separated titles like "Persona 3 - Reload" or "K-Pop Demon Hunters".
+    if stripped.contains(" - ") {
+        push_unique(stripped.replace(" - ", " "));
+    }
+
+    // Franchise-prefixed titles like "Star Wars: Andor" -> "Andor".
+    if let Some((_, tail)) = stripped.rsplit_once(':') {
+        let tail = tail.trim();
+        if tail.len() >= 3 {
+            push_unique(tail.to_string());
+        }
+    }
+
+    // Common British -> US spelling fallback (e.g. "Neighbour" -> "Neighbor").
+    let us_spelled = stripped
+        .replace("Neighbour", "Neighbor")
+        .replace("neighbour", "neighbor")
+        .replace("Colour", "Color")
+        .replace("colour", "color");
+    if us_spelled != stripped {
+        push_unique(us_spelled);
+    }
+
+    out
+}
+
 /// Fetches candidate neighbors and edges for one linked seed item.
 pub async fn fetch_seed_neighbors(
     state: &CoverSearchState,
@@ -365,16 +418,20 @@ pub async fn hydrate_catalog_item(
 }
 
 fn title_match_confidence(seed_title: &str, candidate_title: &str, alt_titles: &[String]) -> f64 {
-    let wanted = normalize_core_title(seed_title);
+    let wanted = normalize_core_title(&strip_season_markers(seed_title));
     if wanted.is_empty() {
         return 0.5;
     }
-    if normalize_core_title(candidate_title) == wanted
+    let cand = normalize_core_title(candidate_title);
+    if cand == wanted
         || alt_titles
             .iter()
             .any(|alt| normalize_core_title(alt) == wanted)
     {
         return 1.0;
+    }
+    if wanted.ends_with(&format!(" {cand}")) && cand.len() >= 4 {
+        return 0.95;
     }
     0.75
 }
@@ -388,41 +445,62 @@ async fn resolve_tmdb_seed(
     seed: &SeedEntry,
 ) -> Result<Option<CatalogItem>, String> {
     let endpoint = if tv { "tv" } else { "movie" };
-    let payload: TmdbListResponse = fetch_json(state, "TMDB", |client| {
-        client
-            .get(format!("https://api.themoviedb.org/3/search/{endpoint}"))
-            .query(&[
-                ("query", seed.title.as_str()),
-                ("api_key", api_key),
-                ("include_adult", "false"),
-                ("page", "1"),
-            ])
-    })
-    .await?;
-
-    let wanted = normalize_core_title(&seed.title);
     let is_kdrama = seed.entry_type.eq_ignore_ascii_case("K-Drama");
-    let best = payload.results.into_iter().max_by(|a, b| {
-        let score_of = |item: &TmdbListItem| -> f64 {
+    let queries = search_query_candidates(seed);
+
+    let mut best_overall: Option<(f64, TmdbListItem)> = None;
+    for query in &queries {
+        let payload: TmdbListResponse = fetch_json(state, "TMDB", |client| {
+            client
+                .get(format!("https://api.themoviedb.org/3/search/{endpoint}"))
+                .query(&[
+                    ("query", query.as_str()),
+                    ("api_key", api_key),
+                    ("include_adult", "false"),
+                    ("page", "1"),
+                ])
+        })
+        .await?;
+
+        let wanted = normalize_core_title(query);
+        for item in payload.results {
+            if item.adult.unwrap_or(false) {
+                continue;
+            }
             let title = item.title.as_deref().or(item.name.as_deref()).unwrap_or("");
             let orig = item
                 .original_title
                 .as_deref()
                 .or(item.original_name.as_deref())
                 .unwrap_or("");
-            let exact = normalize_core_title(title) == wanted || normalize_core_title(orig) == wanted;
+            let exact =
+                normalize_core_title(title) == wanted || normalize_core_title(orig) == wanted;
             let lang_bonus = if is_kdrama && item.original_language.as_deref() == Some("ko") {
                 50.0
             } else {
                 0.0
             };
-            let votes = (item.vote_count.unwrap_or(0) as f64 + 1.0).ln();
-            (if exact { 100.0 } else { 0.0 }) + lang_bonus + votes
-        };
-        score_of(a).total_cmp(&score_of(b))
-    });
+            let vote_count = item.vote_count.unwrap_or(0);
+            let votes = (vote_count as f64 + 1.0).ln() * 6.0;
+            let score = (if exact { 100.0 } else { 0.0 }) + lang_bonus + votes;
+            if best_overall
+                .as_ref()
+                .is_none_or(|(best_score, _)| score > *best_score)
+            {
+                best_overall = Some((score, item));
+            }
+        }
 
-    Ok(best.and_then(|item| tmdb_item_to_catalog(item, tv, &seed.entry_type)))
+        // Stop early once we have an exact match with real community signal.
+        if let Some((score, ref candidate)) = best_overall
+            && score >= 110.0
+            && candidate.vote_count.unwrap_or(0) >= 15
+        {
+            break;
+        }
+    }
+
+    Ok(best_overall.and_then(|(_, item)| tmdb_item_to_catalog(item, tv, &seed.entry_type)))
 }
 
 async fn fetch_tmdb_neighbors(
@@ -842,25 +920,33 @@ query ($search: String) {
     }
   }
 }";
-    let body = serde_json::json!({ "query": graphql, "variables": { "search": seed.title } });
-    let payload: AnilistPageResponse = fetch_json(state, "AniList", |client| {
-        client.post("https://graphql.anilist.co").json(&body)
-    })
-    .await?;
+    for query in search_query_candidates(seed) {
+        let body = serde_json::json!({ "query": graphql, "variables": { "search": query } });
+        let payload: AnilistPageResponse = fetch_json(state, "AniList", |client| {
+            client.post("https://graphql.anilist.co").json(&body)
+        })
+        .await?;
 
-    let wanted = normalize_core_title(&seed.title);
-    let mut media = payload.data.page.media;
-    let exact = media.iter().position(|m| {
-        [&m.title.english, &m.title.romaji]
-            .into_iter()
-            .flatten()
-            .any(|t| normalize_core_title(t) == wanted)
-    });
-    let best = match exact {
-        Some(idx) => Some(media.swap_remove(idx)),
-        None => media.into_iter().max_by_key(|m| m.popularity.unwrap_or(0)),
-    };
-    Ok(best.and_then(anilist_media_to_catalog))
+        let wanted = normalize_core_title(&query);
+        let mut media = payload.data.page.media;
+        if media.is_empty() {
+            continue;
+        }
+        let exact = media.iter().position(|m| {
+            [&m.title.english, &m.title.romaji]
+                .into_iter()
+                .flatten()
+                .any(|t| normalize_core_title(t) == wanted)
+        });
+        let best = match exact {
+            Some(idx) => Some(media.swap_remove(idx)),
+            None => media.into_iter().max_by_key(|m| m.popularity.unwrap_or(0)),
+        };
+        if let Some(catalog) = best.and_then(anilist_media_to_catalog) {
+            return Ok(Some(catalog));
+        }
+    }
+    Ok(None)
 }
 
 async fn fetch_anilist_neighbors(
@@ -1095,24 +1181,33 @@ async fn resolve_igdb_seed(
     client_secret: &str,
     seed: &SeedEntry,
 ) -> Result<Option<CatalogItem>, String> {
-    let body = format!(
-        "search \"{}\"; fields id,name,slug,summary,first_release_date,total_rating,total_rating_count,cover.image_id,genres.name,themes.name; limit 6;",
-        igdb_search_term(&seed.title)
-    );
-    let games: Vec<IgdbDiscoverGame> = igdb_query_raw(state, client_id, client_secret, &body).await?;
-    let wanted = normalize_core_title(&seed.title);
-    let best = games.into_iter().max_by(|a, b| {
-        let score_of = |g: &IgdbDiscoverGame| -> f64 {
-            let exact = g
-                .name
-                .as_deref()
-                .is_some_and(|n| normalize_core_title(n) == wanted);
-            let votes = (g.total_rating_count.unwrap_or(0) as f64 + 1.0).ln();
-            (if exact { 100.0 } else { 0.0 }) + votes
-        };
-        score_of(a).total_cmp(&score_of(b))
-    });
-    Ok(best.and_then(igdb_game_to_catalog))
+    for query in search_query_candidates(seed) {
+        let body = format!(
+            "search \"{}\"; fields id,name,slug,summary,first_release_date,total_rating,total_rating_count,cover.image_id,genres.name,themes.name; limit 6;",
+            igdb_search_term(&query)
+        );
+        let games: Vec<IgdbDiscoverGame> =
+            igdb_query_raw(state, client_id, client_secret, &body).await?;
+        if games.is_empty() {
+            continue;
+        }
+        let wanted = normalize_core_title(&query);
+        let best = games.into_iter().max_by(|a, b| {
+            let score_of = |g: &IgdbDiscoverGame| -> f64 {
+                let exact = g
+                    .name
+                    .as_deref()
+                    .is_some_and(|n| normalize_core_title(n) == wanted);
+                let votes = (g.total_rating_count.unwrap_or(0) as f64 + 1.0).ln();
+                (if exact { 100.0 } else { 0.0 }) + votes
+            };
+            score_of(a).total_cmp(&score_of(b))
+        });
+        if let Some(catalog) = best.and_then(igdb_game_to_catalog) {
+            return Ok(Some(catalog));
+        }
+    }
+    Ok(None)
 }
 
 async fn fetch_igdb_neighbors(
@@ -1283,24 +1378,32 @@ async fn resolve_rawg_seed(
     api_key: &str,
     seed: &SeedEntry,
 ) -> Result<Option<CatalogItem>, String> {
-    let payload: RawgListResponse = fetch_json(state, "RAWG", |client| {
-        client.get("https://api.rawg.io/api/games").query(&[
-            ("search", seed.title.as_str()),
-            ("page_size", "5"),
-            ("key", api_key),
-        ])
-    })
-    .await?;
-    let wanted = normalize_core_title(&seed.title);
-    let mut games = payload.results;
-    let exact = games
-        .iter()
-        .position(|g| normalize_core_title(&g.name) == wanted);
-    let best = match exact {
-        Some(idx) => Some(games.swap_remove(idx)),
-        None => games.into_iter().next(),
-    };
-    Ok(best.map(rawg_game_to_catalog))
+    for query in search_query_candidates(seed) {
+        let payload: RawgListResponse = fetch_json(state, "RAWG", |client| {
+            client.get("https://api.rawg.io/api/games").query(&[
+                ("search", query.as_str()),
+                ("page_size", "5"),
+                ("key", api_key),
+            ])
+        })
+        .await?;
+        let wanted = normalize_core_title(&query);
+        let mut games = payload.results;
+        if games.is_empty() {
+            continue;
+        }
+        let exact = games
+            .iter()
+            .position(|g| normalize_core_title(&g.name) == wanted);
+        let best = match exact {
+            Some(idx) => Some(games.swap_remove(idx)),
+            None => games.into_iter().next(),
+        };
+        if let Some(game) = best {
+            return Ok(Some(rawg_game_to_catalog(game)));
+        }
+    }
+    Ok(None)
 }
 
 async fn fetch_rawg_neighbors(
@@ -1668,4 +1771,44 @@ struct RawgDiscoverGame {
     description_raw: Option<String>,
     genres: Option<Vec<RawgSlugNamed>>,
     tags: Option<Vec<RawgSlugNamed>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seed(title: &str) -> SeedEntry {
+        SeedEntry {
+            id: 1,
+            title: title.into(),
+            entry_type: "Show".into(),
+            score: Some(9.0),
+            completion_year: Some(2025),
+            genres: vec![],
+            series: None,
+            director: None,
+            author: None,
+            artist: None,
+            is_rewatch: false,
+            is_platinum: false,
+            award_count: 0,
+        }
+    }
+
+    #[test]
+    fn generates_cleaned_and_fallback_search_queries() {
+        assert_eq!(search_query_candidates(&seed("Severance: S1")), vec!["Severance"]);
+        assert_eq!(
+            search_query_candidates(&seed("Star Wars: Andor: S1")),
+            vec!["Star Wars: Andor", "Andor"]
+        );
+        assert_eq!(
+            search_query_candidates(&seed("Persona 3 - Reload")),
+            vec!["Persona 3 - Reload", "Persona 3 Reload"]
+        );
+        assert_eq!(
+            search_query_candidates(&seed("The Perfect Neighbour")),
+            vec!["The Perfect Neighbour", "The Perfect Neighbor"]
+        );
+    }
 }
