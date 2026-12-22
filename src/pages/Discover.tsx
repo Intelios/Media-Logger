@@ -24,11 +24,13 @@ import { commitCoverImport } from "../lib/image-service";
 import { getLocalTodayDate } from "../lib/dates";
 import { mediaQueryKeys } from "../lib/query-client";
 import {
+  currentDiscoverBatch,
   dismissDiscoverItem,
   getDiscoverAiConfig,
   getDiscoverProviderReadiness,
   getDiscoverRecommendations,
   listDismissedDiscoverItems,
+  startDiscoverBatch,
   undismissDiscoverItem,
   type DiscoverRecommendation,
   type DismissedItem,
@@ -36,6 +38,7 @@ import {
   type ObscurityMode,
   type SeedMode,
 } from "../lib/discover";
+import { useSeenTracker } from "../lib/discover-seen";
 import {
   POSTER_MAX_ITEM_WIDTH,
   VirtualizedCardGrid,
@@ -69,8 +72,11 @@ export default function Discover() {
   const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null);
   const [customSeeds, setCustomSeeds] = useState<SelectedSeed[]>([]);
   const [obscurity, setObscurity] = useState<ObscurityMode>("balanced");
-  const [refreshNonce, setRefreshNonce] = useState(0);
-  const [forceRefreshNext, setForceRefreshNext] = useState(false);
+  // The set of titles on show. It holds for the day, across navigation and
+  // refetches, until Refresh or the first visit on another day.
+  const [batch, setBatch] = useState(currentDiscoverBatch);
+  const forceRefreshNext = useRef(false);
+  const { trackSeen, flushSeen } = useSeenTracker(batch);
 
   const [seedMenuOpen, setSeedMenuOpen] = useState(false);
   const seedMenuRef = useRef<HTMLDivElement>(null);
@@ -157,9 +163,9 @@ export default function Discover() {
       collectionId: seedMode === "collection" ? selectedCollectionId : null,
       seedEntryIds: seedMode === "custom" ? customSeedIds : [],
       obscurity,
-      refreshNonce,
+      batch,
     }),
-    [entryTypesFilter, seedMode, selectedCollectionId, customSeedIds, obscurity, refreshNonce],
+    [entryTypesFilter, seedMode, selectedCollectionId, customSeedIds, obscurity, batch],
   );
 
   const {
@@ -170,14 +176,15 @@ export default function Discover() {
   } = useQuery({
     queryKey: mediaQueryKeys.discoverFeed(feedQueryParams),
     queryFn: async () => {
-      const force = forceRefreshNext;
-      setForceRefreshNext(false);
+      const force = forceRefreshNext.current;
+      forceRefreshNext.current = false;
       return getDiscoverRecommendations({
         entryTypes: entryTypesFilter,
         seedMode,
         collectionId: seedMode === "collection" ? selectedCollectionId : null,
         seedEntryIds: seedMode === "custom" ? customSeedIds : [],
         obscurity,
+        batch,
         forceRefresh: force,
       });
     },
@@ -190,10 +197,13 @@ export default function Discover() {
     return raw.filter((item) => !hiddenKeys.has(`${item.provider}:${item.externalId}`));
   }, [feed?.items, hiddenKeys]);
 
-  const handleRefresh = () => {
+  // A new set comes from cached provider data. Re-downloading it (`force`) is
+  // only worth the wait when there is nothing left to show.
+  const handleRefresh = async (force: boolean) => {
+    await flushSeen();
+    forceRefreshNext.current = force;
     setHiddenKeys(new Set());
-    setForceRefreshNext(true);
-    setRefreshNonce((n) => n + 1);
+    setBatch(startDiscoverBatch());
   };
 
   const handleAddToBacklog = useCallback(
@@ -243,7 +253,12 @@ export default function Discover() {
       try {
         await dismissDiscoverItem(item, reason);
         void queryClient.invalidateQueries({ queryKey: mediaQueryKeys.discoverDismissed() });
-        showToast(`Dismissed “${item.title}”`, item);
+        showToast(
+          reason === "not_now"
+            ? `“${item.title}” will be back in about a month`
+            : `Dismissed “${item.title}”`,
+          item,
+        );
       } catch (error) {
         setHiddenKeys((prev) => {
           const next = new Set(prev);
@@ -334,9 +349,9 @@ export default function Discover() {
               type="button"
               className="ds-round-btn"
               disabled={isFetching || !canQueryFeed}
-              onClick={handleRefresh}
-              aria-label="Refresh recommendations"
-              {...bindTooltip("Refresh recommendations", { side: "bottom", group: "discover-top" })}
+              onClick={() => void handleRefresh(false)}
+              aria-label="Show new recommendations"
+              {...bindTooltip("Show new recommendations", { side: "bottom", group: "discover-top" })}
             >
               <RefreshCw size={15} className={isFetching ? "animate-spin" : undefined} />
             </button>
@@ -600,7 +615,7 @@ export default function Discover() {
               dial, or asking Discover AI to dig deeper across catalogs.
             </p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
-              <button type="button" className="ds-pill-btn" onClick={handleRefresh}>
+              <button type="button" className="ds-pill-btn" onClick={() => void handleRefresh(true)}>
                 <RefreshCw size={14} />
                 Refresh
               </button>
@@ -633,6 +648,7 @@ export default function Discover() {
                   onDismiss={(target, reason) => void handleDismiss(target, reason)}
                   onAskAi={handleAskAiAboutCard}
                   onShowInfo={setAboutItem}
+                  trackSeen={trackSeen}
                 />
               );
             }}

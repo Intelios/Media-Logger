@@ -14,7 +14,7 @@ import {
 
 export type ObscurityMode = 'popular' | 'balanced' | 'deep_cuts';
 export type SeedMode = 'for_you' | 'collection' | 'custom';
-export type DismissReason = 'not_interested' | 'tried_dropped' | 'already_seen';
+export type DismissReason = 'not_interested' | 'tried_dropped' | 'already_seen' | 'not_now';
 
 export interface ProviderTypeStatus {
   entryType: string;
@@ -65,6 +65,8 @@ export interface DismissedItem {
   releaseYear: number | null;
   reason: DismissReason | string;
   dismissedAt: string;
+  /** When a `not_now` title comes back; null for permanent dismissals. */
+  returnsAt: string | null;
 }
 
 export interface DiscoverCacheStats {
@@ -143,6 +145,23 @@ export type DiscoverChatEvent =
   | { type: 'done'; threadId: string; messageId: number; threadTitle: string }
   | { type: 'error'; message: string };
 
+const DISCOVER_BATCH_KEY = 'media-logger-discover-batch';
+
+/** Begins a new Discover set and returns its ID, which is its start time. */
+export function startDiscoverBatch(): string {
+  const batch = new Date().toISOString();
+  localStorage.setItem(DISCOVER_BATCH_KEY, batch);
+  return batch;
+}
+
+/** The set to show: today's, or a new one if the last began on another day. */
+export function currentDiscoverBatch(): string {
+  const stored = localStorage.getItem(DISCOVER_BATCH_KEY);
+  const isToday =
+    stored !== null && new Date(stored).toDateString() === new Date().toDateString();
+  return isToday ? stored : startDiscoverBatch();
+}
+
 export const DISCOVER_AI_CONFIG_CHANGED_EVENT = 'discover-ai-config-changed';
 
 function currentProviderCredentials() {
@@ -209,6 +228,8 @@ export interface DiscoverFeedParams {
   collectionId?: number | null;
   seedEntryIds?: number[];
   obscurity: ObscurityMode;
+  /** From `currentDiscoverBatch` / `startDiscoverBatch`. */
+  batch: string;
   forceRefresh?: boolean;
 }
 
@@ -223,6 +244,7 @@ export async function getDiscoverRecommendations(
       collectionId: params.collectionId ?? null,
       seedEntryIds: params.seedEntryIds ?? [],
       obscurity: params.obscurity,
+      batchStartedAt: params.batch,
       forceRefresh: Boolean(params.forceRefresh),
       ...currentProviderCredentials(),
     },
@@ -255,6 +277,18 @@ export async function undismissDiscoverItem(provider: string, externalId: string
 export async function listDismissedDiscoverItems(): Promise<DismissedItem[]> {
   await syncDiscoverRuntime();
   return invoke<DismissedItem[]>('discover_list_dismissed');
+}
+
+/** Records feed cards as seen in the given set, so later sets move on from them. */
+export async function recordDiscoverImpressions(
+  batch: string,
+  items: Pick<DiscoverRecommendation, 'provider' | 'externalId'>[],
+): Promise<void> {
+  await syncDiscoverRuntime();
+  await invoke<void>('discover_record_impressions', {
+    batchStartedAt: batch,
+    items: items.map(({ provider, externalId }) => ({ provider, externalId })),
+  });
 }
 
 export async function recordDiscoverEntryLink(params: {

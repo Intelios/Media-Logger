@@ -1585,6 +1585,7 @@ pub fn run() {
             discover::discover_dismiss_item,
             discover::discover_undismiss_item,
             discover::discover_list_dismissed,
+            discover::discover_record_impressions,
             discover::discover_record_entry_link,
             discover::discover_clear_cache,
             discover::discover_get_cache_stats,

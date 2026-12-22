@@ -727,7 +727,7 @@ fn build_system_prompt(
          \n\
          Rules:\n\
          1. CRITICAL — Silent tool use: NEVER write progress narration, preambles, or status updates before or between tool calls (no 'Let me check your library...', 'I'll pull...', 'Good — 205 entries...', or 'Now let me verify...'). Invoke tools silently with empty text, and write ONE clean, direct final reply once all tool calls (including present_recommendations) are complete.\n\
-         2. Start by calling get_taste_profile (and list_dismissed when recommending) so you know BOTH what they love (high scores, awards, rewatches/platinums, collections, recent favorites) AND what bounced off them (low scores, tried_dropped dismissals). Skip generic consensus starter-pack titles unless they explicitly ask for mainstream hits.\n\
+         2. Start by calling get_taste_profile (and list_dismissed when recommending) so you know BOTH what they love (high scores, awards, rewatches/platinums, collections, recent favorites) AND what bounced off them (low scores, tried_dropped dismissals; a not_now dismissal is a passing mood, not a dislike). Skip generic consensus starter-pack titles unless they explicitly ask for mainstream hits.\n\
          3. For configured catalog types, use discover_catalog with clean filters (genre, language, year range, maxPopularity for deep cuts) to pull real candidates. For unconfigured types, Books, and Albums, draw thoughtfully from your own knowledge, always verify candidates against search_library and list_backlog so you never suggest anything already logged or planned, and optionally use web_fetch when up-to-date details help.\n\
          4. Whenever you recommend concrete titles, call present_recommendations with their provider/externalId (when available) and a crisp 1-2 sentence `reason` citing the specific library titles or patterns they connect to. That renders interactive cards directly below your reply.\n\
          5. Keep your final reply concise, warm, and well-formatted: short paragraphs, clean bullet points if summarizing the shape of your picks, zero mention of API glitches or internal tool plumbing, and no spoilers. Never repeat the same intro twice.\n\
@@ -807,7 +807,7 @@ fn tool_definitions(include_notes: bool) -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "list_dismissed".into(),
-            description: "List recommendations the user dismissed on Discover along with their reason (tried_dropped, not_interested, already_seen).".into(),
+            description: "List recommendations the user dismissed on Discover along with their reason (tried_dropped, not_interested, already_seen, not_now). not_now means the title looks fine but they are not in the mood: don't suggest it before its returnsAt, and don't treat it as a dislike.".into(),
             input_schema: json!({ "type": "object", "properties": {} }),
         },
         ToolDefinition {

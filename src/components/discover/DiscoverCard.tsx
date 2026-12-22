@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import {
   BookmarkCheck,
   BookmarkPlus,
   Check,
+  Clock,
   ExternalLink,
   EyeOff,
   Info,
@@ -29,6 +30,7 @@ import {
   scrimGradient,
 } from "../../lib/poster-scrims";
 import type { DiscoverRecommendation, DismissReason } from "../../lib/discover";
+import type { TrackSeen } from "../../lib/discover-seen";
 import { cn } from "../../lib/utils_ui";
 
 export const DISMISS_REASON_LABELS: Record<DismissReason, { label: string; hint: string }> = {
@@ -43,6 +45,10 @@ export const DISMISS_REASON_LABELS: Record<DismissReason, { label: string; hint:
   already_seen: {
     label: "Already seen",
     hint: "Hide without penalizing similar titles",
+  },
+  not_now: {
+    label: "Not now",
+    hint: "Hide for about a month",
   },
 };
 
@@ -101,6 +107,44 @@ function CommunityScoreRing({ score, className }: { score: number; className?: s
   );
 }
 
+/** One of the round quick actions that appear over a poster on hover. */
+function HoverDisc({
+  label,
+  tooltip,
+  danger,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  tooltip: string;
+  danger?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  const { bindTooltip } = useHoverTooltip();
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      aria-label={label}
+      className={cn(
+        "flex h-7 w-7 items-center justify-center rounded-full border border-white/20 text-white/85 opacity-0 shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-[opacity,color,border-color,background-color] duration-200 focus-visible:opacity-100 group-hover:opacity-100",
+        danger ? "hover:border-red-400/50 hover:text-red-300" : "hover:border-white/35 hover:text-white",
+      )}
+      style={{ backgroundColor: FALLBACK_SHADOW }}
+      {...bindTooltip(tooltip, { side: "bottom", group: "discover-card" })}
+    >
+      {children}
+    </button>
+  );
+}
+
 /**
  * Full-bleed 2:3 poster recommendation card matching Media Logger's
  * MediaCardPoster visual language (conic score ring, palette-style scrims,
@@ -114,11 +158,17 @@ export function DiscoverCard({
   onDismiss,
   onAskAi,
   onShowInfo,
+  trackSeen,
 }: {
   item: DiscoverRecommendation;
+  trackSeen?: TrackSeen;
 } & DiscoverCardActions) {
   const { bindTooltip } = useHoverTooltip();
   const [menuOpen, setMenuOpen] = useState(false);
+  const seenRef = useCallback(
+    (node: HTMLDivElement | null) => (node && trackSeen ? trackSeen(node, item) : undefined),
+    [item, trackSeen],
+  );
 
   const typeBadge = getTypeBadgeStyle(item.entryType);
   const providerLabel = formatProviderBadge(item.provider);
@@ -179,6 +229,13 @@ export function DiscoverCard({
         onSelect: handleOpenSource,
       },
       {
+        id: "not-now",
+        label: "Not now (back in a month)",
+        shortLabel: "Not now",
+        icon: <Clock size={16} />,
+        onSelect: () => onDismiss(item, "not_now"),
+      },
+      {
         id: "tried-dropped",
         label: "Tried & dropped",
         shortLabel: "Dropped",
@@ -219,6 +276,7 @@ export function DiscoverCard({
 
   return (
     <div
+      ref={seenRef}
       className="group relative cursor-pointer rounded-2xl bg-white/10 p-px transition-transform duration-200 ease-out motion-safe:hover:-translate-y-1.5"
       onClick={() => {
         if (!menuOpen) handleOpenSource();
@@ -252,67 +310,60 @@ export function DiscoverCard({
           />
         </div>
 
-        {/* Top-left: saved badge at rest, subtle hover quick discs for 1-click Backlog / Dismiss */}
+        {/* Top-left: saved badge at rest, quick discs on hover. Two by two, because
+            on narrow cards a row of four hits the menu and score ring, and a
+            column of four covers the title. */}
         <div
           className={cn(
-            "absolute left-2.5 top-2.5 z-20 flex items-center gap-1.5 transition-[opacity,visibility] duration-150",
+            "absolute left-2.5 top-2.5 z-20 grid grid-cols-[28px_28px] gap-1.5 transition-[opacity,visibility] duration-150",
             menuOpen && "invisible opacity-0",
           )}
         >
           {isInBacklog ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/90 px-2 py-0.5 text-[10px] font-bold text-emerald-950 shadow-[0_4px_14px_rgba(16,185,129,0.35)]">
+            <span className="col-span-2 inline-flex items-center gap-1 justify-self-start rounded-full bg-emerald-400/90 px-2 py-0.5 text-[10px] font-bold text-emerald-950 shadow-[0_4px_14px_rgba(16,185,129,0.35)]">
               <BookmarkCheck size={11} strokeWidth={2.4} />
               Backlog
             </span>
           ) : (
-            <button
-              type="button"
+            <HoverDisc
+              label={`Add ${item.title} to Backlog`}
+              tooltip="Add to Backlog"
               disabled={isAddingToBacklog}
-              onClick={(e) => {
-                e.stopPropagation();
-                onAddToBacklog(item);
-              }}
-              aria-label={`Add ${item.title} to Backlog`}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 text-white/85 opacity-0 shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-[opacity,color,border-color,background-color] duration-200 hover:border-white/35 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
-              style={{ backgroundColor: FALLBACK_SHADOW }}
-              {...bindTooltip("Add to Backlog", { side: "bottom", group: "discover-card" })}
+              onClick={() => onAddToBacklog(item)}
             >
               {isAddingToBacklog ? (
                 <Loader2 size={13} className="animate-spin" />
               ) : (
                 <BookmarkPlus size={13} />
               )}
-            </button>
+            </HoverDisc>
           )}
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDismiss(item, "not_interested");
-            }}
-            aria-label={`Dismiss ${item.title}`}
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 text-white/80 opacity-0 shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-[opacity,color,border-color,background-color] duration-200 hover:border-red-400/50 hover:text-red-300 focus-visible:opacity-100 group-hover:opacity-100"
-            style={{ backgroundColor: FALLBACK_SHADOW }}
-            {...bindTooltip("Not interested", { side: "bottom", group: "discover-card" })}
+          <HoverDisc
+            label={`Not now: hide ${item.title} for about a month`}
+            tooltip="Not now"
+            onClick={() => onDismiss(item, "not_now")}
+          >
+            <Clock size={13} />
+          </HoverDisc>
+
+          <HoverDisc
+            label={`Dismiss ${item.title}`}
+            tooltip="Not interested"
+            danger
+            onClick={() => onDismiss(item, "not_interested")}
           >
             <ThumbsDown size={12} />
-          </button>
+          </HoverDisc>
 
           {onShowInfo && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onShowInfo(item);
-              }}
-              aria-label={`About ${item.title}`}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 text-white/80 opacity-0 shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-[opacity,color,border-color,background-color] duration-200 hover:border-white/35 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
-              style={{ backgroundColor: FALLBACK_SHADOW }}
-              {...bindTooltip("About this title", { side: "bottom", group: "discover-card" })}
+            <HoverDisc
+              label={`About ${item.title}`}
+              tooltip="About this title"
+              onClick={() => onShowInfo(item)}
             >
               <Info size={13} />
-            </button>
+            </HoverDisc>
           )}
         </div>
 
@@ -540,6 +591,14 @@ export function DiscoverCompactCard({
               <BookmarkPlus size={11} />
             )}
             <span>{isInBacklog ? "In Backlog" : "Backlog"}</span>
+          </button>
+          <button
+            type="button"
+            className="ds-chat-card-pill"
+            onClick={() => onDismiss(item, "not_now")}
+          >
+            <Clock size={11} />
+            <span>Not now</span>
           </button>
           <button
             type="button"

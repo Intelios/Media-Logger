@@ -3,8 +3,9 @@
 //! Keeping recommendations, external ID links, dismissals, API caches, and
 //! saved AI chat threads out of `media_logger.db` keeps backups and the user's
 //! personal log lean. Tables split cleanly into durable user state
-//! (`entry_links`, `dismissed_items`, `chat_threads`, `chat_messages`) and
-//! disposable API caches (`catalog_items`, `recommendation_edges`).
+//! (`entry_links`, `dismissed_items`, `impressions`, `chat_threads`,
+//! `chat_messages`) and disposable API caches (`catalog_items`,
+//! `recommendation_edges`).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -12,6 +13,7 @@ use std::{
     time::Duration,
 };
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{
     SqlitePool,
@@ -20,8 +22,12 @@ use sqlx::{
 use uuid::Uuid;
 
 pub const DISCOVER_DB_FILENAME: &str = "discover.db";
-const DISCOVER_SCHEMA_VERSION: i64 = 2;
+const DISCOVER_SCHEMA_VERSION: i64 = 3;
 const CACHE_TTL_DAYS: i64 = 7;
+/// How long a "Not now" dismissal keeps a title off the feed.
+const NOT_NOW_DAYS: i64 = 30;
+/// Views older than this are forgotten, comfortably past the longest rest.
+const IMPRESSION_RETENTION_DAYS: i64 = 180;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,9 +83,20 @@ pub struct DismissedItem {
     pub title: String,
     pub poster_url: Option<String>,
     pub release_year: Option<i32>,
-    /// One of `not_interested`, `tried_dropped`, or `already_seen`.
+    /// One of `not_interested`, `tried_dropped`, `already_seen`, or `not_now`.
     pub reason: String,
     pub dismissed_at: String,
+    /// When a `not_now` title comes back. `None` for permanent dismissals.
+    #[serde(default)]
+    pub returns_at: Option<String>,
+}
+
+/// How often, and how recently, a title was seen in earlier Discover sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImpressionHistory {
+    pub views: u32,
+    /// Start of the last set the title was seen in.
+    pub last_seen: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -166,15 +183,27 @@ pub struct DiscoverStore {
     pool: SqlitePool,
 }
 
+/// The one timestamp format stored in discover.db, so text comparison in SQL
+/// orders timestamps correctly.
+pub fn format_timestamp(value: DateTime<Utc>) -> String {
+    value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+pub fn parse_timestamp(value: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value.trim())
+        .ok()
+        .map(|parsed| parsed.with_timezone(&Utc))
+}
+
 pub fn now_rfc3339() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    format_timestamp(Utc::now())
 }
 
 pub fn is_fresh_timestamp(timestamp: &str, ttl_days: i64) -> bool {
-    let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(timestamp) else {
+    let Some(parsed) = parse_timestamp(timestamp) else {
         return false;
     };
-    let age = chrono::Utc::now().signed_duration_since(parsed.with_timezone(&chrono::Utc));
+    let age = Utc::now().signed_duration_since(parsed);
     age.num_seconds() >= 0 && age <= chrono::Duration::days(ttl_days)
 }
 
@@ -182,8 +211,17 @@ pub fn normalize_dismiss_reason(reason: Option<&str>) -> &'static str {
     match reason.map(str::trim).unwrap_or("not_interested") {
         "tried_dropped" => "tried_dropped",
         "already_seen" => "already_seen",
+        "not_now" => "not_now",
         _ => "not_interested",
     }
+}
+
+/// When a dismissal lapses: `not_now` is a snooze, every other reason is final.
+fn dismissal_returns_at(reason: &str, dismissed_at: &str) -> Option<DateTime<Utc>> {
+    (reason == "not_now")
+        .then(|| parse_timestamp(dismissed_at))
+        .flatten()
+        .map(|at| at + chrono::Duration::days(NOT_NOW_DAYS))
 }
 
 impl DiscoverStore {
@@ -251,6 +289,14 @@ impl DiscoverStore {
                 dismissed_at TEXT NOT NULL,
                 PRIMARY KEY (provider, external_id)
             )",
+            // One row per title per set it was seen in, so recording is idempotent
+            // and a feed can ask what had been seen before its own set began.
+            "CREATE TABLE IF NOT EXISTS impressions (
+                provider TEXT NOT NULL,
+                external_id TEXT NOT NULL,
+                batch_started_at TEXT NOT NULL,
+                PRIMARY KEY (provider, external_id, batch_started_at)
+            ) WITHOUT ROWID",
             "CREATE TABLE IF NOT EXISTS chat_threads (
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
@@ -320,6 +366,14 @@ impl DiscoverStore {
                 .await
                 .map_err(|error| format!("Failed to add reasoning column to chat_messages: {error}"))?;
         }
+
+        sqlx::query("DELETE FROM impressions WHERE batch_started_at < ?")
+            .bind(format_timestamp(
+                Utc::now() - chrono::Duration::days(IMPRESSION_RETENTION_DAYS),
+            ))
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| format!("Failed to prune old Discover views: {error}"))?;
 
         sqlx::query(
             "INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?)
@@ -427,6 +481,7 @@ impl DiscoverStore {
         .map_err(|error| format!("Failed to dismiss recommendation: {error}"))?;
 
         Ok(DismissedItem {
+            returns_at: dismissal_returns_at(&reason, &dismissed_at).map(format_timestamp),
             reason,
             dismissed_at,
             ..item.clone()
@@ -445,6 +500,8 @@ impl DiscoverStore {
         Ok(result.rows_affected() > 0)
     }
 
+    /// Dismissals still in force. A lapsed `not_now` is left out, which is what
+    /// lets the title back into the feed and the AI agent's catalog results.
     pub async fn list_dismissed(&self) -> Result<Vec<DismissedItem>, String> {
         let rows = sqlx::query_as::<_, DismissedItemRow>(
             "SELECT provider, external_id, entry_type, title, poster_url,
@@ -455,7 +512,79 @@ impl DiscoverStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|error| format!("Failed to list dismissed recommendations: {error}"))?;
-        Ok(rows.into_iter().map(DismissedItem::from).collect())
+        let now = Utc::now();
+        Ok(rows
+            .into_iter()
+            .filter(|row| {
+                dismissal_returns_at(&row.reason, &row.dismissed_at)
+                    .is_none_or(|returns_at| returns_at > now)
+            })
+            .map(DismissedItem::from)
+            .collect())
+    }
+
+    // ── Impressions ──────────────────────────────────────────────────────
+
+    /// Records that titles were seen in the set that began at `batch`. Seeing a
+    /// title again in the same set changes nothing.
+    pub async fn record_impressions(
+        &self,
+        batch: DateTime<Utc>,
+        keys: &[(String, String)],
+    ) -> Result<(), String> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let batch = format_timestamp(batch);
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|error| format!("Failed to begin saving Discover views: {error}"))?;
+        for (provider, external_id) in keys {
+            sqlx::query(
+                "INSERT OR IGNORE INTO impressions (provider, external_id, batch_started_at)
+                 VALUES (?, ?, ?)",
+            )
+            .bind(provider)
+            .bind(external_id)
+            .bind(&batch)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| format!("Failed to save Discover view: {error}"))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|error| format!("Failed to commit Discover views: {error}"))?;
+        Ok(())
+    }
+
+    /// What had been seen before the set that began at `batch`. Views from that
+    /// set itself are excluded, so refetching it never changes its order.
+    pub async fn impressions_before(
+        &self,
+        batch: DateTime<Utc>,
+    ) -> Result<HashMap<(String, String), ImpressionHistory>, String> {
+        let rows: Vec<(String, String, i64, String)> = sqlx::query_as(
+            "SELECT provider, external_id, COUNT(*), MAX(batch_started_at)
+             FROM impressions
+             WHERE batch_started_at < ?
+             GROUP BY provider, external_id",
+        )
+        .bind(format_timestamp(batch))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| format!("Failed to read Discover views: {error}"))?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(provider, external_id, views, last_seen)| {
+                let history = ImpressionHistory {
+                    views: u32::try_from(views).unwrap_or(u32::MAX),
+                    last_seen: parse_timestamp(&last_seen)?,
+                };
+                Some(((provider, external_id), history))
+            })
+            .collect())
     }
 
     // ── Catalog & edges cache ────────────────────────────────────────────
@@ -625,7 +754,7 @@ impl DiscoverStore {
         Ok(Some(rows.into_iter().map(RecommendationEdge::from).collect()))
     }
 
-    /// Clears only disposable API caches, preserving dismissals, links, and saved chats.
+    /// Clears only disposable API caches, preserving dismissals, views, links, and saved chats.
     pub async fn clear_cache(&self) -> Result<(), String> {
         let mut tx = self
             .pool
@@ -951,6 +1080,7 @@ struct DismissedItemRow {
 impl From<DismissedItemRow> for DismissedItem {
     fn from(row: DismissedItemRow) -> Self {
         Self {
+            returns_at: dismissal_returns_at(&row.reason, &row.dismissed_at).map(format_timestamp),
             provider: row.provider,
             external_id: row.external_id,
             entry_type: row.entry_type,
@@ -1061,6 +1191,7 @@ mod tests {
                 release_year: Some(2015),
                 reason: "tried_dropped".into(),
                 dismissed_at: now.clone(),
+                returns_at: None,
             })
             .await
             .unwrap();
@@ -1109,6 +1240,12 @@ mod tests {
             .await
             .unwrap();
 
+        let viewed_at = Utc::now() - chrono::Duration::days(1);
+        store
+            .record_impressions(viewed_at, &[("tmdb_movie".into(), "807".into())])
+            .await
+            .unwrap();
+
         assert!(store.get_fresh_seed_edges("tmdb_movie", "550").await.unwrap().is_some());
         store.clear_cache().await.unwrap();
 
@@ -1117,6 +1254,7 @@ mod tests {
         assert!(store.get_catalog_item("tmdb_movie", "807").await.unwrap().is_none());
         assert!(store.get_entry_link(42, "tmdb_movie").await.unwrap().is_some());
         assert_eq!(store.list_dismissed().await.unwrap().len(), 1);
+        assert_eq!(store.impressions_before(Utc::now()).await.unwrap().len(), 1);
         assert_eq!(store.get_thread(&thread.id).await.unwrap().unwrap().messages.len(), 1);
 
         assert!(store.undismiss_item("tmdb_tv", "62560").await.unwrap());
@@ -1126,8 +1264,124 @@ mod tests {
         assert!(store.get_thread(&thread.id).await.unwrap().is_none());
 
         store.close().await;
-        let _ = std::fs::remove_file(&path);
+        remove_db(&path);
+    }
+
+    fn remove_db(path: &Path) {
+        let _ = std::fs::remove_file(path);
         let _ = std::fs::remove_file(path.with_extension("db-wal"));
         let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    fn dismissal(external_id: &str, reason: &str, dismissed_at: DateTime<Utc>) -> DismissedItem {
+        DismissedItem {
+            provider: "tmdb_tv".into(),
+            external_id: external_id.into(),
+            entry_type: "Show".into(),
+            title: format!("Show {external_id}"),
+            poster_url: None,
+            release_year: None,
+            reason: reason.into(),
+            dismissed_at: format_timestamp(dismissed_at),
+            returns_at: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn views_count_once_per_set_and_only_from_earlier_sets() {
+        let path = temp_db_path("impressions");
+        let store = DiscoverStore::open(&path).await.unwrap();
+        let key = ("tmdb_tv".to_string(), "1".to_string());
+        // Stored to the millisecond, so compare against that precision.
+        let today = parse_timestamp(&now_rfc3339()).unwrap();
+        let yesterday = today - chrono::Duration::days(1);
+
+        store.record_impressions(today, std::slice::from_ref(&key)).await.unwrap();
+        assert!(store.impressions_before(today).await.unwrap().is_empty());
+
+        store.record_impressions(yesterday, std::slice::from_ref(&key)).await.unwrap();
+        store.record_impressions(yesterday, std::slice::from_ref(&key)).await.unwrap();
+        assert_eq!(
+            store.impressions_before(today).await.unwrap()[&key],
+            ImpressionHistory { views: 1, last_seen: yesterday },
+        );
+
+        let tomorrow = today + chrono::Duration::days(1);
+        assert_eq!(
+            store.impressions_before(tomorrow).await.unwrap()[&key],
+            ImpressionHistory { views: 2, last_seen: today },
+        );
+
+        // Reopening forgets views past the retention window and keeps the rest.
+        let ancient = today - chrono::Duration::days(IMPRESSION_RETENTION_DAYS + 1);
+        store.record_impressions(ancient, std::slice::from_ref(&key)).await.unwrap();
+        store.close().await;
+        let store = DiscoverStore::open(&path).await.unwrap();
+        assert_eq!(store.impressions_before(tomorrow).await.unwrap()[&key].views, 2);
+
+        store.close().await;
+        remove_db(&path);
+    }
+
+    #[tokio::test]
+    async fn not_now_lapses_while_other_dismissals_stay() {
+        let path = temp_db_path("not-now");
+        let store = DiscoverStore::open(&path).await.unwrap();
+        let now = parse_timestamp(&now_rfc3339()).unwrap();
+        let recent = now - chrono::Duration::days(NOT_NOW_DAYS - 1);
+        let lapsed = now - chrono::Duration::days(NOT_NOW_DAYS + 1);
+
+        let saved = store.dismiss_item(&dismissal("recent", "not_now", recent)).await.unwrap();
+        let returns_at = format_timestamp(recent + chrono::Duration::days(NOT_NOW_DAYS));
+        assert_eq!(saved.returns_at.as_deref(), Some(returns_at.as_str()));
+        store.dismiss_item(&dismissal("lapsed", "not_now", lapsed)).await.unwrap();
+        store.dismiss_item(&dismissal("final", "not_interested", lapsed)).await.unwrap();
+
+        let listed: HashMap<String, Option<String>> = store
+            .list_dismissed()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|item| (item.external_id, item.returns_at))
+            .collect();
+        assert_eq!(
+            listed,
+            HashMap::from([
+                ("recent".to_string(), Some(returns_at)),
+                ("final".to_string(), None),
+            ]),
+        );
+
+        store.close().await;
+        remove_db(&path);
+    }
+
+    #[tokio::test]
+    async fn upgrading_from_v2_keeps_dismissals_and_chats() {
+        let path = temp_db_path("upgrade");
+        let store = DiscoverStore::open(&path).await.unwrap();
+        store.dismiss_item(&dismissal("1", "not_interested", Utc::now())).await.unwrap();
+        let thread = store.create_thread(Some("Keep me")).await.unwrap();
+        // v2 is today's schema without the impressions table.
+        sqlx::query("DROP TABLE impressions").execute(&store.pool).await.unwrap();
+        sqlx::query("UPDATE schema_meta SET value = '2' WHERE key = 'schema_version'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        store.close().await;
+
+        let store = DiscoverStore::open(&path).await.unwrap();
+        let version: String =
+            sqlx::query_scalar("SELECT value FROM schema_meta WHERE key = 'schema_version'")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(version, "3");
+        assert_eq!(store.list_dismissed().await.unwrap().len(), 1);
+        assert!(store.get_thread(&thread.id).await.unwrap().is_some());
+        assert!(store.impressions_before(Utc::now()).await.unwrap().is_empty());
+
+        store.close().await;
+        remove_db(&path);
     }
 }

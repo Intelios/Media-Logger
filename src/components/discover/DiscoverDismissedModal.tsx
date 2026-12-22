@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { createPortal } from "react-dom";
 import { RotateCcw } from "lucide-react";
 import { getEntryTypeIcon, getTypeAccentHex } from "../../lib/media-config";
+import { formatDateNoYear } from "../../lib/dates";
 import type { DismissedItem, DismissReason } from "../../lib/discover";
 import { useEscapeToClose } from "../../lib/useEscapeToClose";
 import { useFocusTrap } from "../../lib/useFocusTrap";
@@ -45,7 +46,7 @@ export function DiscoverDismissedModal({
               Dismissed recommendations ({items.length})
             </h2>
             <p className="mt-0.5 text-xs text-white/50">
-              Saved in discover.db so these stay hidden and inform your AI assistant.
+              These stay hidden and inform your AI assistant. “Not now” titles come back on their own.
             </p>
           </div>
           <IndexTabCloseButton onClick={onClose} />
@@ -54,7 +55,7 @@ export function DiscoverDismissedModal({
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {items.length === 0 ? (
             <p className="py-12 text-center text-sm text-white/45">
-              Nothing dismissed yet. Use thumbs down on any card to hide it here.
+              Nothing dismissed yet. Use the clock or thumbs down on any card to hide it here.
             </p>
           ) : (
             <div className="space-y-2">
@@ -92,6 +93,7 @@ export function DiscoverDismissedModal({
                         <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-white/70">
                           {DISMISS_REASON_LABELS[reasonKey].label}
                         </span>
+                        {item.returnsAt && <span>Back {formatDateNoYear(item.returnsAt)}</span>}
                       </div>
                     </div>
                     <button

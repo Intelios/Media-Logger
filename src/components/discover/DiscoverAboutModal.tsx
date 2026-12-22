@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   BookmarkCheck,
   BookmarkPlus,
+  Clock,
   ExternalLink,
   Loader2,
   Sparkles,
@@ -208,6 +209,18 @@ export function DiscoverAboutModal({
               type="button"
               onClick={() => {
                 onClose();
+                onDismiss(item, "not_now");
+              }}
+              className="ix-pill"
+            >
+              <Clock size={14} />
+              <span>Not now</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
                 onDismiss(item, "not_interested");
               }}
               className="ix-pill hover:!border-red-400/40 hover:!text-red-300"
@@ -217,9 +230,14 @@ export function DiscoverAboutModal({
             </button>
           </div>
 
-          <button type="button" onClick={handleOpenSource} className="ix-pill">
+          <button
+            type="button"
+            onClick={handleOpenSource}
+            aria-label={`Open on ${providerName}`}
+            className="ix-pill"
+          >
             <ExternalLink size={14} />
-            <span>Open on {providerName}</span>
+            <span>{providerName}</span>
           </button>
         </div>
       </IndexTabPanel>

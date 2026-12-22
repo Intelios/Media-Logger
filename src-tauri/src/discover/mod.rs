@@ -41,6 +41,7 @@ use self::{
     store::{
         ChatThreadDetail, ChatThreadSummary, DISCOVER_DB_FILENAME, DiscoverCacheStats,
         DiscoverStore, DismissedItem, EntryLink, normalize_dismiss_reason, now_rfc3339,
+        parse_timestamp,
     },
     web_fetch::WebFetcher,
 };
@@ -217,6 +218,7 @@ pub async fn discover_dismiss_item(
         release_year: item.release_year,
         reason: normalize_dismiss_reason(item.reason.as_deref()).to_string(),
         dismissed_at: now_rfc3339(),
+        returns_at: None,
     };
     store.dismiss_item(&record).await
 }
@@ -237,6 +239,32 @@ pub async fn discover_list_dismissed(
 ) -> Result<Vec<DismissedItem>, String> {
     let (_, store) = state.require_databases().await?;
     store.list_dismissed().await
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImpressionKey {
+    pub provider: String,
+    pub external_id: String,
+}
+
+/// Records which feed cards were actually looked at, so later sets can move on
+/// from them. `batch_started_at` is the set they were shown in.
+#[tauri::command]
+pub async fn discover_record_impressions(
+    state: TauriState<'_, DiscoverState>,
+    batch_started_at: String,
+    items: Vec<ImpressionKey>,
+) -> Result<(), String> {
+    let batch = parse_timestamp(&batch_started_at)
+        .ok_or_else(|| "Discover set timestamp is invalid.".to_string())?;
+    let (_, store) = state.require_databases().await?;
+    let keys: Vec<(String, String)> = items
+        .into_iter()
+        .map(|item| (item.provider.trim().to_string(), item.external_id.trim().to_string()))
+        .filter(|(provider, external_id)| !provider.is_empty() && !external_id.is_empty())
+        .collect();
+    store.record_impressions(batch, &keys).await
 }
 
 #[derive(Debug, Clone, Deserialize)]

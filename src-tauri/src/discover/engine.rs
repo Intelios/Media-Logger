@@ -1,11 +1,18 @@
 //! Multi-seed recommendation engine with deduplication, negative-signal
 //! weighting, and an obscurity dial (`popular` / `balanced` / `deep_cuts`).
+//!
+//! Feeds come in sets, identified by the time the set began. A new set rotates
+//! the seeds and moves on from titles seen in earlier sets. Within a set, the
+//! feed is refetched whenever the library or backlog changes, so everything
+//! here is keyed to the set's start and never to "now" or to the set's own
+//! views: otherwise the page would reshuffle under the user.
 
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
 
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
@@ -21,13 +28,24 @@ use super::{
         provider_key_for_type, provider_statuses, resolve_seed_link,
     },
     store::{
-        CatalogItem, DiscoverRecommendation, DiscoverStore, SeedMatch,
-        now_rfc3339,
+        CatalogItem, DiscoverRecommendation, DiscoverStore, ImpressionHistory, SeedMatch,
+        now_rfc3339, parse_timestamp,
     },
 };
 
 const MAX_PROVIDER_CONCURRENCY: usize = 4;
 const MAX_FEED_RESULTS: usize = 60;
+/// Below this many titles, resting ones come back early to fill the page.
+const MIN_FEED_RESULTS: usize = 12;
+/// For You draws its rotating seeds from this many top entries per type.
+const SEED_POOL_PER_TYPE: usize = 25;
+
+/// First rest for a title passed over in two sets; doubles with each further set.
+const BASE_REST_DAYS: i64 = 21;
+const MAX_REST_DAYS: i64 = 90;
+/// Applied to a title seen in one recent set. Unseen titles go first, but a
+/// very strong match still gets a second look.
+const SEEN_ONCE_FACTOR: f64 = 0.35;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +71,9 @@ pub struct DiscoverFeedRequest {
     pub obscurity: ObscurityMode,
     #[serde(default)]
     pub force_refresh: bool,
+    /// Start of the set being shown (RFC 3339). Missing or invalid means now.
+    #[serde(default)]
+    pub batch_started_at: Option<String>,
     #[serde(flatten)]
     pub credentials: ProviderCredentials,
 }
@@ -84,6 +105,11 @@ pub async fn build_discover_feed(
     cover_state: &CoverSearchState,
     request: &DiscoverFeedRequest,
 ) -> Result<DiscoverFeedResponse, String> {
+    let batch = request
+        .batch_started_at
+        .as_deref()
+        .and_then(parse_timestamp)
+        .unwrap_or_else(Utc::now);
     let statuses = provider_statuses(&request.credentials);
     let requested_types: Vec<String> = if request.entry_types.is_empty() {
         SUPPORTED_DISCOVER_TYPES
@@ -126,29 +152,24 @@ pub async fn build_discover_feed(
         _ => SeedSource::ForYou,
     };
 
-    // Select balanced distinct seeds per requested entry type so one prolific
-    // type or multi-season show does not crowd out the rest of the library.
-    let per_type_limit = if matches!(seed_source, SeedSource::ForYou) {
-        if requested_types.len() > 1 { 5 } else { 10 }
-    } else {
-        10
-    };
-
+    let is_for_you = matches!(seed_source, SeedSource::ForYou);
     let mut seeds: Vec<SeedEntry> = Vec::new();
-    if matches!(seed_source, SeedSource::ForYou) && requested_types.len() > 1 {
+    if is_for_you {
+        // Select balanced distinct seeds per requested entry type so one prolific
+        // type or multi-season show does not crowd out the rest of the library.
+        let (per_type_limit, anchors) = if requested_types.len() > 1 { (5, 2) } else { (10, 4) };
         for entry_type in &requested_types {
-            let bucket_seeds = query_seed_entries(
+            let pool = query_seed_entries(
                 library_pool,
                 &seed_source,
                 std::slice::from_ref(entry_type),
-                per_type_limit,
+                SEED_POOL_PER_TYPE,
             )
             .await?;
-            seeds.extend(bucket_seeds);
+            seeds.extend(rotate_seeds(pool, per_type_limit, anchors, batch));
         }
     } else {
-        seeds = query_seed_entries(library_pool, &seed_source, &requested_types, per_type_limit)
-            .await?;
+        seeds = query_seed_entries(library_pool, &seed_source, &requested_types, 10).await?;
     }
 
     if seeds.is_empty() {
@@ -163,11 +184,12 @@ pub async fn build_discover_feed(
         });
     }
 
-    let (dedup_index, disliked_genres, linked_ids, dismissed_list) = tokio::try_join!(
+    let (dedup_index, disliked_genres, linked_ids, dismissed_list, history) = tokio::try_join!(
         query_dedup_index(library_pool),
         query_disliked_genres(library_pool),
         store.all_linked_external_ids(),
         store.list_dismissed(),
+        store.impressions_before(batch),
     )?;
 
     let mut excluded_external: HashSet<(String, String)> = linked_ids;
@@ -362,7 +384,7 @@ pub async fn build_discover_feed(
     }
 
     // 4. Score with multi-seed boost, obscurity dial, and negative-tag penalty.
-    let mut ranked: Vec<DiscoverRecommendation> = accumulators
+    let candidates: Vec<DiscoverRecommendation> = accumulators
         .into_values()
         .map(|mut acc| {
             acc.seeds.sort_by(|a, b| {
@@ -400,20 +422,121 @@ pub async fn build_discover_feed(
         })
         .collect();
 
-    ranked.sort_by(|a, b| {
-        b.match_score
-            .total_cmp(&a.match_score)
-            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-    });
-    ranked.truncate(MAX_FEED_RESULTS);
+    // 5. Move on from titles the user has already been shown and passed over.
+    let items = select_for_batch(candidates, &history, batch, is_for_you);
 
     Ok(DiscoverFeedResponse {
-        items: ranked,
+        items,
         seeds_used,
         provider_statuses: statuses,
         warnings,
         generated_at: now_rfc3339(),
     })
+}
+
+/// Keeps the strongest `anchors` seeds and fills the rest of `limit` from the
+/// pool in an order that changes with every set. Each entry is ordered by its
+/// own hash rather than by shuffling the list, so logging or rating one title
+/// mid-set doesn't swap out the others.
+fn rotate_seeds(
+    mut ranked: Vec<SeedEntry>,
+    limit: usize,
+    anchors: usize,
+    batch: DateTime<Utc>,
+) -> Vec<SeedEntry> {
+    if ranked.len() <= limit {
+        return ranked;
+    }
+    let mut rotating = ranked.split_off(anchors.min(limit));
+    rotating.sort_by_key(|seed| (rotation_key(seed.id, batch), seed.id));
+    rotating.truncate(limit - ranked.len());
+    ranked.extend(rotating);
+    ranked
+}
+
+/// SplitMix64 finalizer over the set start and entry ID.
+fn rotation_key(entry_id: i64, batch: DateTime<Utc>) -> u64 {
+    let mut z = (batch.timestamp_millis() as u64)
+        .wrapping_add((entry_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Freshness {
+    /// Eligible, with this factor applied to its score.
+    Active(f64),
+    /// Passed over repeatedly; stays off the page until this time.
+    Resting(DateTime<Utc>),
+}
+
+fn freshness(history: Option<&ImpressionHistory>, batch: DateTime<Utc>) -> Freshness {
+    let Some(history) = history.filter(|h| h.views > 0) else {
+        return Freshness::Active(1.0);
+    };
+    if history.views == 1 {
+        let recent = batch - history.last_seen < Duration::days(BASE_REST_DAYS);
+        return Freshness::Active(if recent { SEEN_ONCE_FACTOR } else { 1.0 });
+    }
+    // 21, 42, 84, then 90 days. The shift is clamped well past the cap.
+    let rest_days = (BASE_REST_DAYS << (history.views - 2).min(8)).min(MAX_REST_DAYS);
+    let returns_at = history.last_seen + Duration::days(rest_days);
+    if returns_at > batch {
+        Freshness::Resting(returns_at)
+    } else {
+        Freshness::Active(1.0)
+    }
+}
+
+/// Orders candidates for one set. With `hide_resting`, resting titles appear
+/// only to keep a thin feed from running dry, soonest to return first. Without
+/// it (the user picked the seeds, so wants their matches) they go last.
+fn select_for_batch(
+    candidates: Vec<DiscoverRecommendation>,
+    history: &HashMap<(String, String), ImpressionHistory>,
+    batch: DateTime<Utc>,
+    hide_resting: bool,
+) -> Vec<DiscoverRecommendation> {
+    let mut active: Vec<(f64, DiscoverRecommendation)> = Vec::new();
+    let mut resting: Vec<(DateTime<Utc>, DiscoverRecommendation)> = Vec::new();
+    for item in candidates {
+        let key = (item.provider.clone(), item.external_id.clone());
+        match freshness(history.get(&key), batch) {
+            Freshness::Active(factor) => active.push((item.match_score * factor, item)),
+            Freshness::Resting(returns_at) => resting.push((returns_at, item)),
+        }
+    }
+
+    let by_title = |a: &DiscoverRecommendation, b: &DiscoverRecommendation| {
+        a.title
+            .to_lowercase()
+            .cmp(&b.title.to_lowercase())
+            .then_with(|| a.external_id.cmp(&b.external_id))
+    };
+    active.sort_by(|(a_score, a), (b_score, b)| {
+        b_score.total_cmp(a_score).then_with(|| by_title(a, b))
+    });
+    resting.sort_by(|(a_returns, a), (b_returns, b)| {
+        let by_score = b.match_score.total_cmp(&a.match_score);
+        if hide_resting {
+            a_returns.cmp(b_returns).then(by_score)
+        } else {
+            by_score
+        }
+        .then_with(|| by_title(a, b))
+    });
+    if hide_resting {
+        resting.truncate(MIN_FEED_RESULTS.saturating_sub(active.len()));
+    }
+
+    let mut items: Vec<DiscoverRecommendation> = active
+        .into_iter()
+        .map(|(_, item)| item)
+        .chain(resting.into_iter().map(|(_, item)| item))
+        .collect();
+    items.truncate(MAX_FEED_RESULTS);
+    items
 }
 
 fn seed_weight(seed: &SeedEntry) -> f64 {
@@ -551,5 +674,142 @@ mod tests {
 
         assert!(two_seeds > one_seed);
         assert!(penalized < one_seed);
+    }
+
+    fn batch_start() -> DateTime<Utc> {
+        parse_timestamp("2026-12-22T09:00:00.000Z").unwrap()
+    }
+
+    fn seen(views: u32, days_ago: i64) -> ImpressionHistory {
+        ImpressionHistory { views, last_seen: batch_start() - Duration::days(days_ago) }
+    }
+
+    fn recommendation(id: usize, match_score: f64) -> DiscoverRecommendation {
+        DiscoverRecommendation {
+            provider: "tmdb_tv".into(),
+            external_id: id.to_string(),
+            entry_type: "Show".into(),
+            title: format!("Show {id:03}"),
+            overview: None,
+            poster_url: None,
+            original_poster_url: None,
+            release_year: None,
+            genres: vec![],
+            tags: vec![],
+            vote_average: None,
+            vote_count: None,
+            source_url: String::new(),
+            match_score,
+            reason: String::new(),
+            matched_seeds: vec![],
+        }
+    }
+
+    fn history(rows: &[(usize, ImpressionHistory)]) -> HashMap<(String, String), ImpressionHistory> {
+        rows.iter()
+            .map(|(id, seen)| (("tmdb_tv".to_string(), id.to_string()), *seen))
+            .collect()
+    }
+
+    fn ids(items: &[DiscoverRecommendation]) -> Vec<usize> {
+        items.iter().map(|item| item.external_id.parse().unwrap()).collect()
+    }
+
+    fn seed_entry(id: i64) -> SeedEntry {
+        SeedEntry {
+            id,
+            title: format!("Entry {id}"),
+            entry_type: "Show".into(),
+            score: Some(9.0),
+            completion_year: None,
+            genres: vec![],
+            series: None,
+            director: None,
+            author: None,
+            artist: None,
+            is_rewatch: false,
+            is_platinum: false,
+            award_count: 0,
+        }
+    }
+
+    fn seed_ids(seeds: &[SeedEntry]) -> Vec<i64> {
+        seeds.iter().map(|seed| seed.id).collect()
+    }
+
+    #[test]
+    fn rests_grow_with_each_pass_and_then_end() {
+        let batch = batch_start();
+        assert_eq!(freshness(None, batch), Freshness::Active(1.0));
+        assert_eq!(freshness(Some(&seen(1, 1)), batch), Freshness::Active(SEEN_ONCE_FACTOR));
+        assert_eq!(freshness(Some(&seen(1, 21)), batch), Freshness::Active(1.0));
+        for (views, rest_days) in [(2, 21), (3, 42), (4, 84), (5, 90), (400, 90)] {
+            assert_eq!(
+                freshness(Some(&seen(views, rest_days - 1)), batch),
+                Freshness::Resting(batch + Duration::days(1)),
+                "{views} views",
+            );
+            assert_eq!(
+                freshness(Some(&seen(views, rest_days)), batch),
+                Freshness::Active(1.0),
+                "{views} views",
+            );
+        }
+    }
+
+    #[test]
+    fn seen_titles_yield_to_unseen_ones_and_then_leave() {
+        let mut candidates: Vec<_> = (1..=20).map(|id| recommendation(id, 1.0)).collect();
+        candidates.push(recommendation(100, 2.0)); // seen once: yields
+        candidates.push(recommendation(101, 9.0)); // seen once, far stronger: second look
+        candidates.push(recommendation(102, 9.0)); // seen twice: rests
+        let history = history(&[(100, seen(1, 1)), (101, seen(1, 1)), (102, seen(2, 1))]);
+
+        let items = ids(&select_for_batch(candidates, &history, batch_start(), true));
+        assert_eq!(items.first(), Some(&101));
+        assert_eq!(items.last(), Some(&100));
+        assert!(!items.contains(&102));
+        assert_eq!(items.len(), 22);
+    }
+
+    #[test]
+    fn thin_feeds_are_topped_up_with_the_soonest_to_return() {
+        let candidates: Vec<_> = (1..=30).map(|id| recommendation(id, 1.0)).collect();
+        // Only 1..=5 are unseen; higher IDs were seen longer ago, so return sooner.
+        let rows: Vec<_> = (6..=30).map(|id| (id, seen(2, id as i64 - 10))).collect();
+        let items = ids(&select_for_batch(candidates, &history(&rows), batch_start(), true));
+        assert_eq!(items, vec![1, 2, 3, 4, 5, 30, 29, 28, 27, 26, 25, 24]);
+    }
+
+    #[test]
+    fn hand_picked_seeds_keep_resting_matches_at_the_end() {
+        let candidates =
+            vec![recommendation(1, 9.0), recommendation(2, 1.0), recommendation(3, 5.0)];
+        let history = history(&[(1, seen(2, 1)), (3, seen(3, 1))]);
+        let items = ids(&select_for_batch(candidates, &history, batch_start(), false));
+        assert_eq!(items, vec![2, 1, 3]);
+    }
+
+    #[test]
+    fn seeds_rotate_between_sets_but_hold_within_one() {
+        let pool = || (1..=25).map(seed_entry).collect::<Vec<_>>();
+        let batch = batch_start();
+        let first = seed_ids(&rotate_seeds(pool(), 10, 4, batch));
+        assert_eq!(first, seed_ids(&rotate_seeds(pool(), 10, 4, batch)));
+        assert_eq!(first.len(), 10);
+        assert_eq!(first[..4], [1, 2, 3, 4]);
+
+        let next = seed_ids(&rotate_seeds(pool(), 10, 4, batch + Duration::days(1)));
+        assert_eq!(next[..4], [1, 2, 3, 4]);
+        assert_ne!(first[4..], next[4..]);
+
+        // Dropping an unused entry from the pool leaves the set's seeds alone.
+        let unused = (5..=25).find(|id| !first.contains(id)).unwrap();
+        let trimmed = pool().into_iter().filter(|seed| seed.id != unused).collect();
+        assert_eq!(first, seed_ids(&rotate_seeds(trimmed, 10, 4, batch)));
+
+        // A small library uses everything it has.
+        let small: Vec<_> = (1..=4).map(seed_entry).collect();
+        assert_eq!(seed_ids(&rotate_seeds(small, 5, 2, batch)), vec![1, 2, 3, 4]);
     }
 }
