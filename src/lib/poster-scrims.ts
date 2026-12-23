@@ -19,6 +19,10 @@ export const scrimGradient = (color: string) =>
 export const sideScrimGradient = (color: string) =>
   `linear-gradient(90deg, ${color} 0%, ${color}db 28%, ${color}40 62%, ${color}00 80%)`;
 
+/** The same for a poster card on its side, whose details reach two thirds across. */
+export const wideCardScrimGradient = (color: string) =>
+  `linear-gradient(90deg, ${color} 0%, ${color}eb 34%, ${color}b8 56%, ${color}4d 74%, ${color}00 92%)`;
+
 /** Frame of a Platinum poster. Polished silver: the holo sweep reads best against a neutral metal. */
 export const PLATINUM_FRAME = "linear-gradient(135deg, #f8fafc 0%, #a5b4c8 22%, #f1f5f9 40%, #7c8aa0 58%, #e2e8f0 76%, #b8c4d6 100%)";
 

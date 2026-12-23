@@ -1,9 +1,9 @@
-import { Fragment, useContext, useMemo, type ReactNode } from "react";
+import { Fragment, useContext, useMemo, type ReactNode, type MouseEvent } from "react";
 import { Calendar, Captions, Check, Clock, Puzzle, RotateCcw, Trophy } from "lucide-react";
 import type { EntryCardSummary, MediaEntry } from "../lib/db";
 import { useCoverPalette } from "../lib/cover-palette";
 import { coverFramingStyle, framedCoverSizing, parseCoverFraming } from "../lib/cover-framing";
-import { FALLBACK_ACCENT, FALLBACK_SHADOW, PERFECT_FRAME, PLATINUM_FRAME, TOP_SCRIM, scrimGradient } from "../lib/poster-scrims";
+import { FALLBACK_ACCENT, FALLBACK_SHADOW, PERFECT_FRAME, PLATINUM_FRAME, TOP_SCRIM, scrimGradient, wideCardScrimGradient } from "../lib/poster-scrims";
 import { CardLightContext, LIGHT_FROM, syncGlowPhase } from "../lib/card-light";
 import { cn } from "../lib/utils_ui";
 import { formatDate } from "../lib/dates";
@@ -28,7 +28,7 @@ import type { MediaCardContextItem } from "../lib/entry-context";
 // 2:3 is a minimum, not a fixed size: when a narrow grid leaves the details
 // more height than the poster has, the card grows rather than clipping them.
 
-export const PLATINUM_CHIP = "linear-gradient(100deg, #fbbf24, #fde68a 35%, #a5f3fc 65%, #67e8f9)";
+const PLATINUM_CHIP = "linear-gradient(100deg, #fbbf24, #fde68a 35%, #a5f3fc 65%, #67e8f9)";
 
 const ELEVATION_SHADOW = {
   platinum: "0 30px 60px rgba(0, 0, 0, 0.42), 0 12px 26px rgba(30, 41, 59, 0.3), 0 0 54px rgba(226, 232, 240, 0.2), 0 0 84px rgba(196, 181, 253, 0.14)",
@@ -37,11 +37,11 @@ const ELEVATION_SHADOW = {
 };
 
 /** One per side; each swells in turn (index.css staggers them). */
-export const PERFECT_SWELLS = ["perfect-swell-top", "perfect-swell-right", "perfect-swell-bottom", "perfect-swell-left"] as const;
+const PERFECT_SWELLS = ["perfect-swell-top", "perfect-swell-right", "perfect-swell-bottom", "perfect-swell-left"] as const;
 
 /** Light a neighbouring 10/10 casts on this card, by the direction it comes
  *  from. Sides take a rim, a spill and a swell; corners a dimmer rim and spill. */
-export const CARD_LIGHT = [
+const CARD_LIGHT = [
   { bit: LIGHT_FROM.left, className: "card-light-edge card-light-from-left", edge: true },
   { bit: LIGHT_FROM.right, className: "card-light-edge card-light-from-right", edge: true },
   { bit: LIGHT_FROM.top, className: "card-light-edge card-light-from-top", edge: true },
@@ -51,6 +51,20 @@ export const CARD_LIGHT = [
   { bit: LIGHT_FROM.bottomLeft, className: "card-light-corner card-light-from-bottom-left", edge: false },
   { bit: LIGHT_FROM.bottomRight, className: "card-light-corner card-light-from-bottom-right", edge: false },
 ] as const;
+
+/** For a page where clicking a card picks it. The card keeps every detail it
+ *  shows elsewhere; the host only sizes it (it fills its grid cell) and may
+ *  tint its edge and scrim. */
+export interface PosterPick {
+  selected: boolean;
+  onSelect: () => void;
+  /** #rrggbb edge and scrim colours, or null for the usual ones. */
+  tint: { edge: string; shade: string } | null;
+  /** Lies on its side, so wide art shows uncropped with the details beside it. */
+  horizontal: boolean;
+  /** `sizes` hint for the art, which depends on the host's grid. */
+  sizes: string;
+}
 
 interface MediaCardPosterProps {
   entry: MediaEntry | EntryCardSummary;
@@ -68,6 +82,7 @@ interface MediaCardPosterProps {
   dateTintClass?: string;
   onOpenProfile: (profileType: string, name: string) => void;
   onNavigateToParent?: (parentEntryId: number, parentName: string) => void;
+  pick?: PosterPick;
 }
 
 export function MediaCardPoster({
@@ -85,14 +100,17 @@ export function MediaCardPoster({
   dateTintClass,
   onOpenProfile,
   onNavigateToParent,
+  pick,
 }: MediaCardPosterProps) {
   const { bindTooltip } = useHoverTooltip();
   // Null until extracted, and for coverless entries: the neutral scrim stands in.
   const palette = useCoverPalette(entry.image_url);
   const lightFrom = useContext(CardLightContext);
   // The user's framing for this cover (focal point and zoom); null is centred.
-  const framing = useMemo(() => parseCoverFraming(entry.cover_framing), [entry.cover_framing]);
-  const coverSizing = framedCoverSizing(framing);
+  const savedFraming = useMemo(() => parseCoverFraming(entry.cover_framing), [entry.cover_framing]);
+  // It is chosen against a vertical card, so a horizontal one ignores it.
+  const framing = pick?.horizontal ? null : savedFraming;
+  const coverSizing = framedCoverSizing(framing, pick?.sizes);
   const incomingLight = lightFrom === 0 ? [] : CARD_LIGHT.filter(({ bit }) => (lightFrom & bit) !== 0);
   const typeBadge = getTypeBadgeStyle(entry.entry_type);
   const genres = parseGenres(entry.genre);
@@ -112,16 +130,31 @@ export function MediaCardPoster({
   const perfectTen = score === 10;
   const special = hasPlatinum || perfectTen;
   const shadow = palette?.shadow ?? FALLBACK_SHADOW;
+  const tint = pick?.tint ?? null;
+  const scrimColor = tint?.shade ?? palette?.shadow ?? null;
+  const scrim = pick?.horizontal ? wideCardScrimGradient : scrimGradient;
   const awardLabel = awards.length > 1 ? `${awards.length} awards` : awards[0]?.categoryName;
   const hasFooter = Boolean(entry.completion_date) || hasExpansions || isRewatch || hasLocalCopy || hasSubtitles;
 
+  // Anywhere on the card picks it, except the controls that do something else.
+  const handlePick = pick && ((event: MouseEvent<HTMLDivElement>) => {
+    const control = (event.target as Element).closest('button, a, [role="menu"]');
+    if (control && !control.hasAttribute("data-card-pick")) return;
+    pick.onSelect();
+  });
+
   return (
     <div
+      onClick={handlePick}
       className={cn(
         "group relative cursor-pointer rounded-2xl transition-transform duration-200 ease-out motion-safe:hover:-translate-y-1.5",
-        special ? "p-[2px]" : "bg-white/10 p-px",
+        special || tint ? "p-[2px]" : "bg-white/10 p-px",
+        pick && "deck-card flex min-w-0 flex-col",
+        pick?.selected && "is-selected",
       )}
-      style={special ? { background: hasPlatinum ? PLATINUM_FRAME : PERFECT_FRAME } : undefined}
+      style={special
+        ? { background: hasPlatinum ? PLATINUM_FRAME : PERFECT_FRAME }
+        : tint ? { background: tint.edge } : undefined}
     >
       {/* Glow behind the frame. A Platinum 10/10 keeps the 10/10 glow; its
           face carries the Platinum foil. The energy saver pauses both
@@ -160,8 +193,9 @@ export function MediaCardPoster({
 
       <article
         className={cn(
-          "relative flex aspect-[2/3] flex-col justify-end transition-colors duration-500",
-          special ? "rounded-[14px]" : "rounded-[15px]",
+          "relative flex flex-col justify-end transition-colors duration-500",
+          pick ? "flex-1" : "aspect-[2/3]",
+          special || tint ? "rounded-[14px]" : "rounded-[15px]",
         )}
         style={{ backgroundColor: shadow }}
       >
@@ -190,12 +224,12 @@ export function MediaCardPoster({
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 transition-opacity duration-500"
-            style={{ background: scrimGradient(FALLBACK_SHADOW), opacity: palette ? 0 : 1 }}
+            style={{ background: scrim(FALLBACK_SHADOW), opacity: scrimColor ? 0 : 1 }}
           />
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 transition-opacity duration-500"
-            style={{ background: palette ? scrimGradient(palette.shadow) : "none", opacity: palette ? 1 : 0 }}
+            style={{ background: scrimColor ? scrim(scrimColor) : "none", opacity: scrimColor ? 1 : 0 }}
           />
           {/* ...and spilling across the art, above the scrims and beneath the text */}
           {incomingLight.map(({ className, edge }) => (
@@ -214,6 +248,17 @@ export function MediaCardPoster({
             </>
           )}
         </div>
+
+        {/* The keyboard's way to pick the card, under everything else on it. */}
+        {pick && (
+          <button
+            type="button"
+            data-card-pick
+            aria-pressed={pick.selected}
+            aria-label={score === null ? entry.name : `${entry.name}, scored ${score} out of 10`}
+            className="deck-card-hit absolute inset-0 cursor-pointer rounded-[inherit]"
+          />
+        )}
 
         {/* Top left: platinum and awards own the corner; a host page's own
             controls (Collections' hover buttons, the picker's selection
@@ -304,6 +349,7 @@ export function MediaCardPoster({
         <div
           className={cn(
             "relative z-10 flex flex-col gap-1.5 p-3.5 transition-[opacity,visibility] duration-150",
+            pick?.horizontal && "max-w-[66%]",
             menuOpen && "invisible opacity-0",
           )}
         >

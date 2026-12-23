@@ -4140,20 +4140,20 @@ button.deck-hand-card:hover:not(.is-picked) {
   overflow-y: auto;
 }
 
-/* Every tile takes the height fitDeck() worked out, and sizes its type from
-   its own width, so nothing re-renders as the window is resized. */
+/* Tiles are at least the height fitDeck() worked out; a row grows when a
+   card's details need more room. Divider cards size their type from the cell. */
 .deck-cell {
-  height: var(--deck-tile-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: var(--deck-tile-height);
   container-type: inline-size;
 }
 
-.deck-card {
-  transition: translate 0.2s ease-out;
-}
-
+/* The library card (MediaCardPoster), picked. */
 .deck-card::after {
   position: absolute;
   inset: -3px;
+  z-index: 50;
   border-radius: 19px;
   content: "";
   opacity: 0;
@@ -4166,111 +4166,9 @@ button.deck-hand-card:hover:not(.is-picked) {
   opacity: 1;
 }
 
-/* Side by side, these would run into the menu button on a narrow card. */
-@container (max-width: 175px) {
-  .deck-card-actions {
-    flex-direction: column;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .deck-card:hover {
-    translate: 0 -4px;
-  }
-}
-
 .deck-card-hit:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 2px;
-}
-
-/* The nameplate: the art fading into the card's colour. No panel, so it costs
-   the art no room. `.is-tall` leaves space for a two-line name. */
-.deck-fade {
-  position: absolute;
-  inset: auto 0 0;
-  height: 40%;
-  background: linear-gradient(
-    to top,
-    var(--plate) 0%,
-    color-mix(in srgb, var(--plate) 94%, transparent) 26%,
-    color-mix(in srgb, var(--plate) 68%, transparent) 52%,
-    color-mix(in srgb, var(--plate) 26%, transparent) 78%,
-    transparent 100%
-  );
-}
-
-.deck-fade.is-tall {
-  height: 48%;
-}
-
-.deck-fade.is-wide {
-  height: 52%;
-}
-
-.deck-plate {
-  position: absolute;
-  inset: auto 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0 14px 12px;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-}
-
-.deck-plate.is-hidden {
-  visibility: hidden;
-}
-
-.deck-plate.is-wide {
-  flex-direction: row;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.deck-plate-title {
-  display: -webkit-box;
-  min-width: 0;
-  overflow: hidden;
-  padding-bottom: 0.1em;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: clamp(14px, 7.2cqw, 20px);
-  font-weight: 800;
-  line-height: 1.14;
-  letter-spacing: -0.02em;
-  color: #ffffff;
-}
-
-.deck-plate-title.is-short {
-  display: block;
-  font-size: clamp(14px, min(12.5cqw, var(--plate-fit)), 38px);
-  line-height: 1.1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.deck-plate.is-wide .deck-plate-title {
-  font-size: clamp(16px, 5cqw, 22px);
-}
-
-.deck-plate-foot {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: clamp(12px, 5.2cqw, 13.5px);
-  font-variant-numeric: tabular-nums;
-  line-height: 18px;
-  color: rgba(255, 255, 255, 0.86);
-}
-
-.deck-plate.is-wide .deck-plate-foot {
-  flex: none;
-  padding-bottom: 2px;
-  font-size: 13px;
 }
 
 /* A divider card. `--group` is its colour, `--group-ink` that colour lightened
@@ -4278,7 +4176,6 @@ button.deck-hand-card:hover:not(.is-picked) {
 .deck-group {
   position: relative;
   display: flex;
-  height: 100%;
   width: 100%;
   flex-direction: column;
   gap: 5px;
@@ -4396,7 +4293,6 @@ button.deck-hand-card:hover:not(.is-picked) {
 
 .deck-add {
   display: flex;
-  height: 100%;
   width: 100%;
   flex-direction: column;
   align-items: center;
@@ -4630,7 +4526,6 @@ button.deck-hand-card:hover:not(.is-picked) {
 
   .deck-head,
   .deck-hand-card,
-  .deck-card,
   .deck-group,
   .deck-group-chevron,
   .deck-slat {

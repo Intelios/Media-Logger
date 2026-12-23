@@ -1,9 +1,10 @@
-import { memo, useCallback } from "react";
+import { memo, useCallback, useMemo } from "react";
 import { Trash2 } from "lucide-react";
 import { EraAssignMenu } from "../EraAssignMenu";
 import { useHoverTooltip } from "../HoverTooltip";
 import { MediaCard, type MediaAward } from "../MediaCard";
 import type { CollectionItemView, Era } from "../../lib/collections-logic";
+import { cardTint } from "../../lib/collections/deck";
 import type { MediaEntry } from "../../lib/db";
 
 /** Callbacks shared by every card; stable, so picking one redraws only two. */
@@ -11,14 +12,14 @@ export interface CollectionCardActions {
   onPick: (id: number) => void;
   onEdit: (entry: MediaEntry) => void;
   onDelete: (id: number) => void;
+  onDuplicate: (entry: MediaEntry) => void;
+  onNavigateToParent: (parentEntryId: number) => void;
   onRemove: (entry: CollectionItemView) => void;
   onAssignEra: (entryId: number, eraId: number | null) => void;
 }
 
 interface CollectionCardProps extends CollectionCardActions {
   entry: CollectionItemView;
-  /** Shortened name for the plate; undefined keeps the full one. */
-  title?: string;
   color: string | null;
   horizontal: boolean;
   sizes: string;
@@ -26,13 +27,14 @@ interface CollectionCardProps extends CollectionCardActions {
   eager: boolean;
   eras: Era[];
   awards?: MediaAward[];
+  /** Names with a profile page, so the card can link them. */
+  profileKeys: Set<string>;
 }
 
-/** One title in a collection: the media card's nameplate face, plus the
- *  collection's own controls (remove, era). */
+/** One title in a collection: the same card the library shows, with all of its
+ *  details, plus the collection's era colour and controls (remove, era). */
 export const CollectionCard = memo(function CollectionCard({
   entry,
-  title,
   color,
   horizontal,
   sizes,
@@ -40,14 +42,18 @@ export const CollectionCard = memo(function CollectionCard({
   eager,
   eras,
   awards,
+  profileKeys,
   onPick,
   onEdit,
   onDelete,
+  onDuplicate,
+  onNavigateToParent,
   onRemove,
   onAssignEra,
 }: CollectionCardProps) {
   const { bindTooltip } = useHoverTooltip();
-  const pick = useCallback(() => onPick(entry.id), [entry.id, onPick]);
+  const tint = useMemo(() => (color ? cardTint(color) : null), [color]);
+  const select = useCallback(() => onPick(entry.id), [entry.id, onPick]);
 
   return (
     <MediaCard
@@ -56,7 +62,10 @@ export const CollectionCard = memo(function CollectionCard({
       imagePriority={eager ? "high" : "auto"}
       onEdit={onEdit}
       onDelete={onDelete}
-      plate={{ title, color, horizontal, sizes, selected, onSelect: pick }}
+      onDuplicate={onDuplicate}
+      onNavigateToParent={onNavigateToParent}
+      profileKeys={profileKeys}
+      pick={{ selected, onSelect: select, tint, horizontal, sizes }}
       topLeftActions={
         <>
           <button

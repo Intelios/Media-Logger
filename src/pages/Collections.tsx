@@ -6,6 +6,9 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSo
 import { collectionsLogic, type Collection, type Era, type CollectionItemView } from "../lib/collections-logic";
 import { dbService, type MediaEntry } from "../lib/db";
 import { awardsLogic } from "../lib/awards-logic";
+import { getLocalTodayDate } from "../lib/dates";
+import { profilesLogic } from "../lib/profiles-logic";
+import { mediaQueryKeys, queryClient } from "../lib/query-client";
 import type { MediaAward } from "../components/MediaCard";
 import { CollectionModal } from "../components/CollectionModal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -29,6 +32,18 @@ export default function CollectionsPage() {
   const [selectedCollection, setSelectedCollection] = useState<Collection | null>(null);
   const [items, setItems] = useState<CollectionItemView[]>([]);
   const [awardsMap, setAwardsMap] = useState<Map<number, MediaAward[]>>(new Map());
+  // Which names on the cards have a profile page to link to.
+  const [profileKeys, setProfileKeys] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let live = true;
+    queryClient.fetchQuery({
+      queryKey: [...mediaQueryKeys.profiles, ...mediaQueryKeys.scope(), "keys"],
+      queryFn: () => profilesLogic.getProfileKeys(),
+    })
+      .then((keys) => { if (live) setProfileKeys(keys); })
+      .catch((error) => console.error("Error loading profile keys:", error));
+    return () => { live = false; };
+  }, []);
   // The title a cover was clicked for on the index; the collection opens on it.
   const [initialPick, setInitialPick] = useState<number | null>(null);
 
@@ -178,10 +193,26 @@ export default function CollectionsPage() {
     setEditModalOpen(true);
   }, []);
 
+  // A copy for a rewatch or replay, as in the library: it opens in the form and
+  // is saved as a new entry, not added to this collection.
+  const handleDuplicateFromCard = useCallback((entry: MediaEntry) => {
+    setEditingEntry({
+      ...entry,
+      id: undefined as unknown as number,
+      is_rewatch: 1,
+      completion_date: getLocalTodayDate(),
+    });
+    setEditModalOpen(true);
+  }, []);
+
   // Handle save from edit modal
   const handleEditSave = async (data: Partial<MediaEntry>) => {
     if (editingEntry) {
-      await dbService.updateEntry({ ...editingEntry, ...data } as MediaEntry);
+      if (editingEntry.id) {
+        await dbService.updateEntry({ ...editingEntry, ...data } as MediaEntry);
+      } else {
+        await dbService.addEntry(data as Omit<MediaEntry, "id">);
+      }
       if (selectedCollection) {
         await refreshSelectedCollection(selectedCollection);
       }
@@ -266,6 +297,7 @@ export default function CollectionsPage() {
           items={items}
           eras={eras}
           awardsMap={awardsMap}
+          profileKeys={profileKeys}
           initialPick={initialPick}
           onBack={() => setSelectedCollection(null)}
           onAddTitles={openPicker}
@@ -280,6 +312,7 @@ export default function CollectionsPage() {
           onNavigateToParent={handleNavigateToParent}
           onEdit={handleEditFromCard}
           onDelete={handleDeleteFromCard}
+          onDuplicate={handleDuplicateFromCard}
           onRemove={setItemToRemove}
           onAssignEra={handleAssignEra}
         />

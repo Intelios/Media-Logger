@@ -68,6 +68,7 @@ interface CollectionDeckProps extends Omit<CollectionCardActions, "onPick"> {
   items: CollectionItemView[];
   eras: Era[];
   awardsMap: Map<number, MediaAward[]>;
+  profileKeys: Set<string>;
   /** Title to open on, when a cover was clicked on the index. */
   initialPick: number | null;
   onBack: () => void;
@@ -77,7 +78,6 @@ interface CollectionDeckProps extends Omit<CollectionCardActions, "onPick"> {
   onReorder: () => void;
   onManageEras: () => void;
   onDeleteCollection: () => void;
-  onNavigateToParent: (parentEntryId: number) => void;
 }
 
 /**
@@ -94,6 +94,7 @@ export function CollectionDeck({
   items,
   eras,
   awardsMap,
+  profileKeys,
   initialPick,
   onBack,
   onAddTitles,
@@ -105,6 +106,7 @@ export function CollectionDeck({
   onNavigateToParent,
   onEdit,
   onDelete,
+  onDuplicate,
   onRemove,
   onAssignEra,
 }: CollectionDeckProps) {
@@ -243,7 +245,6 @@ export function CollectionDeck({
     return (
       <CollectionCard
         entry={tile.entry}
-        title={titles?.get(tile.entry.id)}
         color={tile.color}
         horizontal={horizontal}
         sizes={sizes}
@@ -251,9 +252,12 @@ export function CollectionDeck({
         eager={index < layout.columns * 2}
         eras={eras}
         awards={awardsMap.get(tile.entry.id)}
+        profileKeys={profileKeys}
         onPick={togglePick}
         onEdit={onEdit}
         onDelete={onDelete}
+        onDuplicate={onDuplicate}
+        onNavigateToParent={onNavigateToParent}
         onRemove={onRemove}
         onAssignEra={onAssignEra}
       />

@@ -5,8 +5,7 @@ import { useNavigate } from "react-router";
 import { Pencil, Trash2, FileText, Image as ImageIcon, Copy, CopyPlus, Crop } from "lucide-react";
 import { dbService, type EntryCardSummary, type MediaEntry } from "../lib/db";
 import type { CoverPriority } from "./CoverImage";
-import { MediaCardPlate, type MediaCardPlateFace } from "./MediaCardPlate";
-import { MediaCardPoster } from "./MediaCardPoster";
+import { MediaCardPoster, type PosterPick } from "./MediaCardPoster";
 import type { MediaCardDialogKind } from "./MediaCardDialogs";
 import type { PosterMenuAction } from "./PosterActionSheet";
 import { getContextInfo, omitProfileFromContext } from "../lib/entry-context";
@@ -52,8 +51,8 @@ interface MediaCardProps {
   onNavigateToParent?: (parentEntryId: number, parentName: string) => void;
   /** The profile whose page this card is on: its name is left out of the bylines. */
   omitProfile?: { type: string; name: string };
-  /** Draws the card with its nameplate face (Collections) instead of the poster. */
-  plate?: MediaCardPlateFace;
+  /** Makes the whole card pickable, and lets the host size and tint it (Collections). */
+  pick?: PosterPick;
 }
 
 function MediaCardDialogFallback() {
@@ -79,7 +78,7 @@ export const MediaCard = React.memo(function MediaCard({
   topLeftActions,
   onNavigateToParent,
   omitProfile,
-  plate,
+  pick,
 }: MediaCardProps) {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -160,35 +159,23 @@ export const MediaCard = React.memo(function MediaCard({
 
   return (
     <>
-      {plate ? (
-        <MediaCardPlate
-          entry={entry}
-          awards={awards}
-          face={plate}
-          imagePriority={imagePriority}
-          topLeftActions={topLeftActions}
-          actions={actions}
-          menuOpen={menuOpen}
-          onMenuOpenChange={handleMenuOpenChange}
-        />
-      ) : (
-        <MediaCardPoster
-          entry={entry}
-          awards={awards}
-          contextInfo={contextInfo}
-          profileKeys={profileKeys}
-          imagePriority={imagePriority}
-          topLeftActions={topLeftActions}
-          actions={actions}
-          menuOpen={menuOpen}
-          onMenuOpenChange={handleMenuOpenChange}
-          dateEmphasis={dateEmphasis}
-          dateAccentClass={dateAccentClass}
-          dateTintClass={dateTintClass}
-          onOpenProfile={openProfile}
-          onNavigateToParent={onNavigateToParent}
-        />
-      )}
+      <MediaCardPoster
+        entry={entry}
+        awards={awards}
+        contextInfo={contextInfo}
+        profileKeys={profileKeys}
+        imagePriority={imagePriority}
+        topLeftActions={topLeftActions}
+        actions={actions}
+        menuOpen={menuOpen}
+        onMenuOpenChange={handleMenuOpenChange}
+        dateEmphasis={dateEmphasis}
+        dateAccentClass={dateAccentClass}
+        dateTintClass={dateTintClass}
+        onOpenProfile={openProfile}
+        onNavigateToParent={onNavigateToParent}
+        pick={pick}
+      />
       {activeDialog && (
         <Suspense fallback={<MediaCardDialogFallback />}>
           <LazyMediaCardDialogs

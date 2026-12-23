@@ -426,6 +426,16 @@ function parseHex(hex: string): [number, number, number] | null {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
+/** A colour (an era's) as a title card's edge, and as the dark shade its
+ *  details sit on: deep enough that every coloured label on the card reads. */
+export function cardTint(hex: string): { edge: string; shade: string } | null {
+  const rgb = parseHex(hex);
+  if (!rgb) return null;
+  const toward = (base: readonly number[], amount: number) =>
+    `#${rgb.map((channel, i) => Math.round(base[i] + (channel - base[i]) * amount).toString(16).padStart(2, "0")).join("")}`;
+  return { edge: toward([12, 12, 16], 0.86), shade: toward([12, 12, 16], 0.3) };
+}
+
 /**
  * An era's colour, lightened only as far as it needs to be read as text on its
  * own dark card. Eras take any colour from the picker, navy and black included.
