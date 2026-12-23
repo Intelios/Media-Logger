@@ -20,7 +20,7 @@ import { ScoreRing } from "./ScoreRing";
 export interface MediaCardPlateFace {
   /** The name on the plate, when it differs from the entry's own. */
   title?: string;
-  /** Frame and nameplate colour (#rrggbb); null takes the cover's accent. */
+  /** Edge and nameplate colour (#rrggbb); null takes the cover's own shade. */
   color: string | null;
   /** Lies on its side, so wide art shows uncropped. */
   horizontal: boolean;
@@ -42,11 +42,12 @@ interface MediaCardPlateProps {
 }
 
 /**
- * MediaCard's second face: a trading card. The art sits in a coloured frame
- * over a nameplate, so the colour (an era, in Collections) belongs to the card
- * itself rather than being an accent beside it. Fills the height its grid cell
- * gives it, and clicking it anywhere picks it. Like the poster, this component
- * is layout only: MediaCard owns the menu, the actions and the dialogs.
+ * MediaCard's second face: a trading card. The art fills the whole card and
+ * fades at its foot into a nameplate in the card's colour (an era, in
+ * Collections), which also edges it, so the colour takes no room from the art.
+ * Fills the height its grid cell gives it, and clicking it anywhere picks it.
+ * Like the poster, this component is layout only: MediaCard owns the menu, the
+ * actions and the dialogs.
  */
 export function MediaCardPlate({
   entry,
@@ -77,12 +78,17 @@ export function MediaCardPlate({
   const awardLabel = awards.length > 1 ? `${awards.length} awards` : awards[0]?.categoryName;
 
   const title = face.title ?? entry.name;
-  const plateColor = face.color
-    ? `color-mix(in srgb, ${face.color} 42%, #111115)`
-    : `color-mix(in srgb, ${palette?.accent ?? FALLBACK_ACCENT} 24%, #17171c)`;
+  // Deep enough for white type, saturated enough to say which era this is.
+  const plateColor = face.color ? `color-mix(in srgb, ${face.color} 46%, #0c0c10)` : shadow;
+  const frame = hasPlatinum
+    ? PLATINUM_FRAME
+    : perfectTen
+      ? PERFECT_FRAME
+      : face.color
+        ? `color-mix(in srgb, ${face.color} 82%, #0c0c10)`
+        : "rgba(255, 255, 255, 0.12)";
   // A shortened title ("2.4") is set large, down to whatever still fits on its
-  // one line; full names, and shortened ones that are still long, take two
-  // smaller lines.
+  // one line; full names take up to two smaller lines.
   const shortWidth = face.title ? displayEmWidth(face.title) : 0;
   const oneLine = shortWidth > 0 && shortWidth < 9;
   const titleStyle = oneLine
@@ -93,10 +99,10 @@ export function MediaCardPlate({
     <div
       className={cn(
         "deck-card group relative h-full rounded-2xl",
-        special ? "p-[2px]" : "p-0",
+        special || face.color ? "p-[2px]" : "p-px",
         face.selected && "is-selected",
       )}
-      style={special ? { background: hasPlatinum ? PLATINUM_FRAME : PERFECT_FRAME } : undefined}
+      style={{ background: frame, "--plate": plateColor } as CSSProperties}
     >
       {perfectTen ? (
         <>
@@ -110,19 +116,19 @@ export function MediaCardPlate({
         <div key={side} ref={syncGlowPhase} aria-hidden className={cn("perfect-swell pointer-events-none absolute inset-0 rounded-2xl", side)} />
       ))}
 
+      {/* A neighbouring 10/10's light catching the frame on the side facing it */}
+      {incomingLight.map(({ className }) => (
+        <div key={className} ref={syncGlowPhase} aria-hidden className={cn("card-light-rim card-light-breathe pointer-events-none absolute inset-0 rounded-2xl", className)} />
+      ))}
+
       <article
-        className={cn(
-          "relative flex h-full flex-col p-[5px] pb-0 transition-colors duration-500",
-          special ? "rounded-[14px]" : "rounded-2xl",
-        )}
-        style={{ backgroundColor: plateColor }}
+        className={cn("relative h-full", special || face.color ? "rounded-[14px]" : "rounded-[15px]")}
+        style={{ backgroundColor: shadow }}
       >
-        {/* A neighbouring 10/10's light catching the frame on the side
-            facing it. First, so the art and the plate paint over it. */}
-        {incomingLight.map(({ className }) => (
-          <div key={className} ref={syncGlowPhase} aria-hidden className={cn("card-light-rim card-light-breathe pointer-events-none absolute inset-0 rounded-2xl", className)} />
-        ))}
-        <div className="pointer-events-none relative min-h-0 flex-1 overflow-hidden rounded-[11px]" style={{ backgroundColor: shadow }}>
+        <div
+          className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+          style={{ WebkitMaskImage: "-webkit-radial-gradient(white, black)" }}
+        >
           <CoverImage
             path={entry.image_url}
             variant={coverSizing.variant}
@@ -134,6 +140,7 @@ export function MediaCardPlate({
             imageStyle={coverFramingStyle(activeFraming)}
           />
           <div aria-hidden className="absolute inset-0" style={{ background: TOP_SCRIM }} />
+          <div aria-hidden className={cn("deck-fade", face.horizontal && "is-wide", !oneLine && "is-tall")} />
           {incomingLight.map(({ className }) => (
             <div key={className} ref={syncGlowPhase} aria-hidden className={cn("card-light-face card-light-breathe absolute inset-0", className)} />
           ))}
@@ -144,8 +151,9 @@ export function MediaCardPlate({
             </>
           )}
         </div>
-        <div className={cn("deck-plate", face.horizontal && "is-wide", !face.title && "is-long")}>
-          <span className={cn("deck-plate-title", oneLine ? "is-short" : face.title && "is-tight")} style={titleStyle}>
+        {/* Steps aside while the action sheet is open, as the poster's details do. */}
+        <div className={cn("deck-plate", face.horizontal && "is-wide", menuOpen && "is-hidden")}>
+          <span className={cn("deck-plate-title", oneLine && "is-short")} style={titleStyle}>
             {title}
           </span>
           <span className="deck-plate-foot">
@@ -185,8 +193,8 @@ export function MediaCardPlate({
         {(hasPlatinum || awards.length > 0 || topLeftActions) && (
           <div
             className={cn(
-              "pointer-events-none absolute left-3 top-3 z-20 flex flex-col items-start gap-1.5 transition-[opacity,visibility] duration-150 [&>*]:pointer-events-auto",
-              score !== null ? "right-[56px]" : "right-3",
+              "pointer-events-none absolute left-2.5 top-2.5 z-20 flex flex-col items-start gap-1.5 transition-[opacity,visibility] duration-150 [&>*]:pointer-events-auto",
+              score !== null ? "right-[58px]" : "right-2.5",
               menuOpen && "invisible opacity-0",
             )}
           >
@@ -224,7 +232,7 @@ export function MediaCardPlate({
         )}
 
         {score !== null && (
-          <ScoreRing score={score} shadow={shadow} className="pointer-events-none absolute right-3 top-3 z-40 h-9 w-9" />
+          <ScoreRing score={score} shadow={shadow} className="pointer-events-none absolute right-2.5 top-2.5 z-40 h-[38px] w-[38px]" />
         )}
 
         <PosterActionSheet
@@ -234,7 +242,7 @@ export function MediaCardPlate({
           onOpenChange={onMenuOpenChange}
           shadow={shadow}
           accent={palette?.accent ?? FALLBACK_ACCENT}
-          anchorClass={score !== null ? "top-4 right-[54px]" : "top-3 right-3"}
+          anchorClass={score !== null ? "top-[15px] right-[56px]" : "top-2.5 right-2.5"}
         />
       </article>
     </div>

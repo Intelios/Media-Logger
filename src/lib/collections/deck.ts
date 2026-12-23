@@ -1,10 +1,11 @@
 // Layout maths for a collection shown as a deck of cards: how its titles are
-// grouped behind divider cards, how large the cards can be while the whole
-// collection still fits the window, and how the header's hand is fanned.
+// grouped behind divider cards, how large the cards are, and how the header's
+// hand is fanned.
 // Pure functions, so the page only measures itself and renders the result.
 
 import type { CollectionItemView } from "../collections-logic";
 import type { DeckGrouping, DeckShape } from "./deck-options";
+import { POSTER_MAX_ITEM_WIDTH } from "../../components/VirtualizedCardGrid";
 import { formatCardRating, getRatingHex } from "../media-config";
 
 // ── Grouping ────────────────────────────────────────────────────────────────
@@ -209,10 +210,6 @@ export function shortTitles(
 const ROOMY_WIDTH = 1700;
 /** How far the header may grow into height the cards can't use. */
 const MAX_HEADER_GROWTH = 1.25;
-const ART_INSET = 5;
-/** Nameplate under a horizontal card (index.css `.deck-plate.is-wide`). */
-const WIDE_PLATE = 44;
-
 export const DECK_TOOLBAR_HEIGHT = 54;
 export const DECK_PAD_X = 28;
 export const DECK_PAD_TOP = 18;
@@ -229,27 +226,37 @@ export interface DeckLayout {
   rowGap: number;
 }
 
-const tileHeightFor = (width: number, shape: DeckShape) =>
-  Math.floor(shape === "horizontal" ? ((width - ART_INSET * 2) * 9) / 16 + ART_INSET + WIDE_PLATE : width * 1.5);
+const aspectOf = (shape: DeckShape) => (shape === "horizontal" ? 9 / 16 : 3 / 2);
 
-const tileWidthFor = (height: number, shape: DeckShape) =>
-  shape === "horizontal" ? ((height - ART_INSET - WIDE_PLATE) * 16) / 9 + ART_INSET * 2 : height / 1.5;
+/** How far under the library's card size a collection may go to fit the window. */
+const FIT_TOLERANCE = 0.9;
+
+/** The columns the library's own grids would use here (YearView: five on a
+ *  desktop window, more once the cards would pass their maximum width). Wide
+ *  cards take fewer, so they cover about as much of the screen each. */
+function libraryColumns(innerWidth: number, gap: number, shape: DeckShape): number {
+  const base = innerWidth >= 1000 ? 5 : innerWidth >= 740 ? 4 : innerWidth >= 500 ? 3 : 2;
+  const columns = Math.max(base, Math.ceil((innerWidth + gap) / (POSTER_MAX_ITEM_WIDTH + gap)));
+  return shape === "horizontal" ? Math.max(1, Math.floor(columns * 0.7)) : columns;
+}
 
 /**
- * The largest cards that let `count` tiles fit the page without scrolling.
- * Past the point where that would make them too small to enjoy, the cards hold
- * their minimum size and the grid scrolls instead. Height the cards can't use
- * goes to the header, so the window is never left with an empty band.
+ * The largest cards that let `count` tiles fit the page without scrolling, as
+ * long as they stay about as large as the library's. A collection too big for
+ * that keeps the library's card size and scrolls instead. Height the cards
+ * can't use goes to the header, so the window is never left with an empty band.
  */
 export function fitDeck(count: number, width: number, height: number, shape: DeckShape): DeckLayout {
   const roomy = width >= ROOMY_WIDTH;
   const baseHeader = roomy ? 212 : 156;
-  const gap = roomy ? 20 : 14;
-  const wide = shape === "horizontal";
-  const maxWidth = wide ? 460 : 340;
-  const minWidth = wide ? (roomy ? 250 : 200) : roomy ? 190 : 140;
-  const innerWidth = Math.max(minWidth, width - DECK_PAD_X * 2);
+  const gap = roomy ? 20 : 18;
+  const aspect = aspectOf(shape);
+  const innerWidth = Math.max(200, width - DECK_PAD_X * 2);
   const innerHeight = height - baseHeader - (roomy ? 0 : DECK_TOOLBAR_HEIGHT) - DECK_PAD_TOP - DECK_PAD_BOTTOM;
+  const usualColumns = libraryColumns(innerWidth, gap, shape);
+  const usualWidth = Math.floor((innerWidth - gap * (usualColumns - 1)) / usualColumns);
+  const minWidth = usualWidth * FIT_TOLERANCE;
+  const maxWidth = Math.max(usualWidth, shape === "horizontal" ? 520 : 340);
   // Cards limited by height leave width over; the columns spread into it.
   const spread = (columns: number, tile: number) =>
     columns > 1 ? Math.floor(Math.min(gap * 2.6, (innerWidth - columns * tile) / (columns - 1))) : gap;
@@ -260,7 +267,7 @@ export function fitDeck(count: number, width: number, height: number, shape: Dec
   for (let candidate = 1; candidate <= Math.max(1, count); candidate += 1) {
     const rows = Math.ceil(count / candidate);
     const byWidth = (innerWidth - gap * (candidate - 1)) / candidate;
-    const byHeight = tileWidthFor((innerHeight - gap * (rows - 1)) / rows, shape);
+    const byHeight = (innerHeight - gap * (rows - 1)) / rows / aspect;
     const tile = Math.floor(Math.min(byWidth, byHeight, maxWidth));
     if (tile < minWidth) continue;
     // Bigger cards first; between near-equal sizes, the fuller-looking grid.
@@ -275,11 +282,11 @@ export function fitDeck(count: number, width: number, height: number, shape: Dec
 
   const fits = columns > 0;
   if (!fits) {
-    columns = Math.max(1, Math.floor((innerWidth + gap) / (minWidth + gap)));
-    tileWidth = Math.floor((innerWidth - gap * (columns - 1)) / columns);
+    columns = usualColumns;
+    tileWidth = usualWidth;
   }
 
-  const tileHeight = tileHeightFor(tileWidth, shape);
+  const tileHeight = Math.floor(tileWidth * aspect);
   const rows = Math.ceil(count / columns);
   const slack = fits ? innerHeight - (rows * tileHeight + gap * (rows - 1)) : 0;
   return {
