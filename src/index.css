@@ -3723,43 +3723,12 @@ html[data-debug-outlines="true"] textarea {
   }
 }
 
-/* ── Collections: the Reel ───────────────────────────────────────────────────
-   The index lists each collection as a row with a deck of its covers; a
-   collection opens as one horizontal filmstrip (CollectionReel) under a
-   tilted wall of its own covers (ReelWall). Entrances use `backwards` fill
-   only, so once they finish, hover and inline transforms apply untouched. */
-
-@keyframes reel-fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes reel-in {
-  from {
-    opacity: 0;
-    transform: translateX(36px) scale(0.97);
-  }
-
-  to {
-    opacity: var(--reel-fade, 1);
-    transform: none;
-  }
-}
-
-@keyframes reel-row-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
-
-@keyframes reel-deck-in {
-  from {
-    opacity: 0;
-    transform: translateX(-18px);
-  }
-}
+/* ── Collections: the deck ───────────────────────────────────────────────────
+   A collection is a deck of trading cards (CollectionDeck): its header holds
+   them as a hand, the grid lays them out behind divider cards for its eras,
+   and the index stands each collection's covers in a row like a shelf. Sizes
+   come from fitDeck() in lib/collections/deck.ts. Entrances use `backwards`
+   fill only, so once they finish, hover and inline transforms apply untouched. */
 
 @keyframes reel-menu-in {
   from {
@@ -3768,12 +3737,33 @@ html[data-debug-outlines="true"] textarea {
   }
 }
 
+@keyframes deck-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* Dealt from the middle of the fan; ends on each card's own inline transform. */
+@keyframes deck-deal {
+  from {
+    opacity: 0;
+    transform: translate(0, 90%) rotate(0deg);
+  }
+}
+
+@keyframes deck-body-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 .reel-index-head {
   animation: award-header-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
-/* Shared controls. No backdrop blur: the header sits over a cover wall that
-   would make every frame of a blur expensive. */
+/* Controls shared with Discover, which is why they keep the reel- name. */
 .reel-round {
   display: flex;
   height: 38px;
@@ -3892,524 +3882,757 @@ html[data-debug-outlines="true"] textarea {
   background: rgba(255, 69, 58, 0.12);
 }
 
-/* ── Index rows ── */
-
-.reel-deck-row {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) auto;
+.deck-pill {
+  display: inline-flex;
+  height: 36px;
+  flex: none;
   align-items: center;
-  gap: 32px;
-  margin: 0 -16px;
-  padding: 18px 16px;
+  gap: 5px;
+  padding: 0 16px;
   border-radius: 18px;
-  cursor: pointer;
-  outline: none;
-  transition: background 0.3s ease;
-  animation: reel-row-in 0.6s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
-}
-
-.reel-deck-row:hover {
-  background: rgba(255, 255, 255, 0.035);
-}
-
-.reel-deck-row:focus-visible {
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-primary) 70%, transparent);
-}
-
-/* The overlap between covers flexes with the row: at most 60px apart, closer
-   when a long collection has to fit. Declared on every element that sets
-   --deck-n1, because a var() inside a custom property resolves where the
-   property is declared. */
-.reel-deck,
-.reel-deck-ribbon,
-.reel-deck-labels {
-  --deck-step: min(60px, (100% - 80px) / var(--deck-n1));
-  position: relative;
-}
-
-.reel-deck {
-  height: 120px;
-}
-
-.reel-deck-cover {
-  position: absolute;
-  top: 0;
-  width: 80px;
-  height: 120px;
-  overflow: hidden;
-  border-radius: 7px;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    8px 0 18px -6px rgba(0, 0, 0, 0.7);
-  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-  animation: reel-deck-in 0.55s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
-}
-
-.reel-deck-cover:hover {
-  transform: translateY(-8px);
-}
-
-.reel-deck-ribbon {
-  height: 3px;
-  margin-top: 12px;
-}
-
-.reel-deck-seg {
-  position: absolute;
-  top: 0;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.reel-deck-labels {
-  height: 16px;
-  margin-top: 7px;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 16px;
-}
-
-.reel-deck-empty {
-  width: 80px;
-  border-radius: 7px;
-  border: 1.5px dashed rgba(255, 255, 255, 0.12);
-}
-
-.reel-deck-open {
-  color: rgba(235, 235, 245, 0.3);
-  transition: color 0.25s ease, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.reel-deck-row:hover .reel-deck-open {
+  font-size: 13.5px;
+  font-weight: 650;
   color: #ffffff;
-  transform: translateX(3px);
+  background: rgba(16, 16, 20, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  transition: background 0.2s ease;
+}
+
+.deck-pill:hover {
+  background: rgba(60, 60, 68, 0.7);
+}
+
+.deck-pill.is-light {
+  color: #131317;
+  background: #f4f4f6;
+  box-shadow: none;
+}
+
+.deck-pill.is-light:hover {
+  background: #ffffff;
+}
+
+.deck-segments {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 19px;
+  background: rgba(12, 12, 16, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.deck-segment {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #c9c9d2;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.deck-segment.is-icon {
+  width: 40px;
+  padding: 0;
+}
+
+.deck-segment:hover {
+  color: #ffffff;
+}
+
+.deck-segment[aria-pressed="true"] {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.18);
 }
 
 /* ── A collection ── */
 
-.reel-page {
+/* Fills <main> edge to edge over its p-6, and scrolls its own grid. */
+.deck-page {
   display: flex;
-  min-height: 100%;
+  height: calc(100% + 48px);
+  margin: -24px;
   flex-direction: column;
+  overflow: hidden;
 }
 
-/* Bleeds to the page edges over main's p-6. */
-.reel-head {
+/* Tints are translucent, so the window's glass still reads through. */
+.deck-head {
   position: relative;
-  height: 270px;
+  z-index: 2;
   flex: none;
-  margin: -24px -24px 0;
-  padding: 20px 28px 26px;
+  background-color: rgba(255, 255, 255, 0.055);
+  transition: background-color 0.35s ease;
 }
 
-.reel-head-inner {
-  position: relative;
-  z-index: 1;
+.deck-head.is-picked {
+  background-color: color-mix(in srgb, var(--deck-accent) 38%, transparent);
+}
+
+.deck-head-text {
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
   display: flex;
-  height: 100%;
   flex-direction: column;
-  justify-content: space-between;
-  animation: award-header-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
-.reel-back {
+.deck-crumbs {
+  display: flex;
+  height: 24px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.deck-crumb {
   display: inline-flex;
-  height: 30px;
+  min-width: 0;
   align-items: center;
   gap: 3px;
-  align-self: flex-start;
-  padding: 0 12px 0 7px;
-  border-radius: 15px;
-  font-size: 13px;
-  font-weight: 600;
+  border-radius: 6px;
   color: rgba(255, 255, 255, 0.78);
-  background: rgba(0, 0, 0, 0.3);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  transition: background 0.2s ease, color 0.2s ease;
+  transition: color 0.2s ease;
 }
 
-.reel-back:hover {
+.deck-crumb:hover {
   color: #ffffff;
-  background: rgba(0, 0, 0, 0.45);
 }
 
-.reel-title-row {
+.deck-head-body {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  animation: deck-body-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.deck-head-body.is-title {
+  gap: 2px;
   justify-content: space-between;
-  gap: 16px 24px;
 }
 
-.reel-title {
-  font-size: 34px;
+.deck-headline {
+  /* Room for descenders inside the clip, given back below it. */
+  margin: 0 0 -0.1em;
+  flex: none;
+  overflow: hidden;
+  padding-bottom: 0.16em;
   font-weight: 800;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
   color: #ffffff;
-  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.reel-desc {
+.deck-head-body.is-title .deck-headline {
+  margin-block: auto;
+}
+
+.deck-headline.is-wrapped {
   display: -webkit-box;
-  margin-top: 8px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.deck-desc {
+  display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   font-size: 14px;
-  line-height: 21px;
-  color: rgba(235, 235, 245, 0.72);
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.72);
 }
 
-/* The cover wall: faded out with a mask, never painted over with a solid
-   colour, so the window's glass still reads through behind it. */
-.reel-hero {
+.deck-desc strong {
+  font-weight: 650;
+  color: #ffffff;
+}
+
+.deck-head-controls {
   position: absolute;
-  inset: 0 0 -60px;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
-  mask-image: linear-gradient(to bottom, #000 45%, transparent);
-  animation: reel-fade-in 0.9s ease-out backwards;
-}
-
-.reel-hero-glow {
-  position: absolute;
-  inset: 0;
-  opacity: 0.45;
-}
-
-.reel-wall {
-  position: absolute;
-  top: 66%;
-  left: 50%;
-  display: grid;
-  width: max(1150px, 105%);
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 14px;
-  opacity: 0.55;
-  transform: translate(-50%, -50%) perspective(1400px) rotateX(26deg) rotateZ(-12deg);
-}
-
-.reel-wall-cell {
-  aspect-ratio: 2 / 3;
-  overflow: hidden;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-
-.reel-wall-cell.is-empty {
-  background: rgba(255, 255, 255, 0.04);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-}
-
-/* Darkens the left and the foot for the title; translucent, so the wall
-   and the glass still show through. */
-.reel-hero-shade {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, rgba(8, 8, 10, 0.72) 0%, rgba(8, 8, 10, 0.3) 55%, rgba(8, 8, 10, 0.1) 100%),
-    linear-gradient(to bottom, rgba(8, 8, 10, 0.2), rgba(8, 8, 10, 0.5));
-}
-
-/* The strip bleeds to the page edges; its own padding (REEL_PAD_START /
-   REEL_PAD_END) keeps the first and last covers off them. */
-.reel-scroller {
-  margin: 0 -24px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  outline: none;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 48px), transparent);
-  mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 48px), transparent);
-}
-
-.reel-scroller::-webkit-scrollbar {
-  display: none;
-}
-
-.reel-row {
-  display: flex;
-  align-items: flex-start;
-  padding-top: 30px;
-  padding-bottom: 12px;
-}
-
-/* content-visibility skips covers far off screen, standing in for
-   virtualisation. It also clips painting to the box, so the box is padded
-   out (and the padding cancelled by margins) to leave room for the card's
-   hover lift and glow. */
-.reel-item {
-  box-sizing: content-box;
-  flex: none;
-  margin: -26px -24px -30px;
-  padding: 26px 24px 30px;
-  content-visibility: auto;
-  animation: reel-in 0.7s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
-}
-
-.reel-num {
+  top: 16px;
+  right: 28px;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 10px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
-  color: rgba(235, 235, 245, 0.45);
 }
 
-.reel-num::after {
-  content: "";
-  height: 1px;
-  flex: 1;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), transparent);
-}
-
-/* Lines up with the covers, under the row of numbers. */
-.reel-add {
+.deck-toolbar {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: none;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* The hand. Clipped by the header's foot, so the cards sit tucked into it. */
+.deck-hand {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  isolation: isolate;
+  /* Side margins let the outer cards lean past the fan's own box. */
+  clip-path: inset(0 -80px);
+}
+
+.deck-hand-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #1c1c21;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    -6px 4px 16px rgba(0, 0, 0, 0.45);
+  transform-origin: 50% 100%;
+  transition: transform 0.34s cubic-bezier(0.2, 0.85, 0.25, 1), translate 0.2s ease, filter 0.25s ease, box-shadow 0.25s ease;
+  animation: deck-deal 0.5s cubic-bezier(0.2, 0.85, 0.25, 1) backwards;
+}
+
+/* `translate` stacks on the fan's own transform instead of replacing it. */
+button.deck-hand-card:hover:not(.is-picked) {
+  translate: 0 -10px;
+}
+
+.deck-hand-card.is-dimmed {
+  filter: brightness(0.5);
+}
+
+.deck-hand-card.is-dimmed:hover {
+  filter: brightness(0.85);
+}
+
+.deck-hand-card.is-picked {
+  box-shadow:
+    0 0 0 3px #ffffff,
+    0 12px 30px rgba(0, 0, 0, 0.55);
+}
+
+.deck-hand-card.is-frame {
+  background: rgba(40, 40, 46, 0.6);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.14);
+}
+
+/* ── The grid ── */
+
+.deck-scroller {
+  /* Keeps the cards' own layers under the header's menus. */
+  isolation: isolate;
+  min-height: 0;
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Every tile takes the height fitDeck() worked out, and sizes its type from
+   its own width, so nothing re-renders as the window is resized. */
+.deck-cell {
+  height: var(--deck-tile-height);
+  container-type: inline-size;
+}
+
+.deck-card {
+  transition: translate 0.2s ease-out;
+}
+
+.deck-card::after {
+  position: absolute;
+  inset: -3px;
+  border-radius: 19px;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6), inset 0 0 0 3px #ffffff;
+  transition: opacity 0.18s ease;
+}
+
+.deck-card.is-selected::after {
+  opacity: 1;
+}
+
+/* Side by side, these would run into the menu button on a narrow card. */
+@container (max-width: 175px) {
+  .deck-card-actions {
+    flex-direction: column;
+  }
+}
+
+/* A neighbouring 10/10 lights this card's frame only, never the nameplate. */
+.deck-card .card-light-rim {
+  padding: 5px;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .deck-card:hover {
+    translate: 0 -4px;
+  }
+}
+
+.deck-card-hit:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.deck-plate {
+  position: relative;
+  display: flex;
+  height: clamp(48px, 26cqw, 62px);
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 8px 2px;
+}
+
+.deck-plate.is-long {
+  height: clamp(62px, 34cqw, 82px);
+}
+
+/* Fixed height: tileHeightFor() in lib/collections/deck.ts counts on it. */
+.deck-plate.is-wide {
+  height: 44px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 9px 1px;
+}
+
+.deck-plate-title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.deck-plate-title.is-short {
+  font-size: clamp(13px, min(11.5cqw, var(--plate-fit)), 30px);
+  line-height: 1.14;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two lines in the short plate's height. */
+.deck-plate-title.is-tight {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: clamp(12.5px, 7.2cqw, 17px);
+  line-height: 1.08;
+}
+
+.deck-plate.is-long .deck-plate-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: clamp(13px, 7.4cqw, 18px);
+  line-height: 1.14;
+}
+
+.deck-plate.is-wide .deck-plate-title {
+  display: block;
+  font-size: 16.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deck-plate-foot {
+  display: flex;
+  min-width: 0;
+  min-height: 17px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: clamp(11.5px, 5.6cqw, 13.5px);
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.deck-plate.is-wide .deck-plate-foot {
+  flex: none;
+  font-size: 13px;
+}
+
+/* A divider card. `--group` is its colour, `--group-ink` that colour lightened
+   until it reads on the card. */
+.deck-group {
+  position: relative;
+  display: flex;
+  height: 100%;
+  width: 100%;
+  flex-direction: column;
+  gap: 5px;
+  overflow: hidden;
+  isolation: isolate;
+  padding: clamp(11px, 7cqw, 18px);
+  border-radius: 16px;
+  text-align: left;
+  color: #ffffff;
+  background: color-mix(in srgb, var(--group) 27%, #111115);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--group-ink) 55%, transparent);
+  transition: translate 0.2s ease-out, box-shadow 0.2s ease;
+}
+
+.deck-group:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+/* Folded, its cards show as edges behind it. */
+.deck-group.is-folded {
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--group-ink) 55%, transparent),
+    6px 0 0 -2px color-mix(in srgb, var(--group) 46%, #131317),
+    11px 0 0 -4px color-mix(in srgb, var(--group) 32%, #131317);
+}
+
+.deck-group-art {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  opacity: 0.5;
+  filter: grayscale(1) contrast(1.15);
+  mix-blend-mode: luminosity;
+}
+
+.deck-group-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--group) 27%, #111115) 34%, transparent 150%);
+}
+
+.deck-group-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--group-ink);
+}
+
+.deck-group-name {
+  min-width: 0;
+  font-size: var(--group-name);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+}
+
+.deck-group-name.is-long {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.deck-group-chevron {
+  flex: none;
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.deck-group.is-folded .deck-group-chevron {
+  transform: rotate(-90deg);
+}
+
+.deck-group-facts {
+  display: flex;
+  flex-direction: column;
+  margin-top: 3px;
+  font-size: clamp(12px, 6.1cqw, 14.5px);
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.deck-group-facts strong {
+  font-weight: 650;
+  color: #ffffff;
+}
+
+.deck-group-bars {
+  display: flex;
+  min-height: 0;
+  max-height: 130px;
+  flex: 1;
+  align-items: flex-end;
+  margin-top: auto;
+}
+
+.deck-group-bars > span {
+  max-width: 28px;
+  flex: 1;
+  border-radius: 4px;
+  background: var(--group-ink);
+}
+
+.deck-group-bars > .is-unscored {
+  height: 5px;
+  opacity: 0.45;
+}
+
+.deck-add {
+  display: flex;
+  height: 100%;
+  width: 100%;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  margin-top: 26px;
-  border-radius: 12px;
-  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  gap: 10px;
+  border-radius: 16px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.2);
   font-size: 13.5px;
   font-weight: 600;
-  color: rgba(235, 235, 245, 0.62);
-  background: rgba(255, 255, 255, 0.02);
-  opacity: var(--reel-fade, 1);
-  transition: border-color 0.25s ease, background 0.25s ease, color 0.25s ease;
-  animation: reel-in 0.7s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
+  color: rgba(235, 235, 245, 0.72);
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
 
-button.reel-add:hover {
+.deck-add:hover {
   color: #ffffff;
-  border-color: color-mix(in srgb, var(--color-primary) 65%, transparent);
-  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
 }
 
-.reel-add.is-frame {
-  border-style: solid;
-  border-color: rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.015);
-}
+/* ── The index ── */
 
-.reel-add-plus {
+.deck-index {
   display: flex;
-  height: 46px;
-  width: 46px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 23px;
-  color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
-  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.reel-add:hover .reel-add-plus {
-  transform: scale(1.08);
-}
-
-/* The rail: one segment per era (or month), its label sticky inside it so it
-   rides the reel's left edge while that stretch is on screen. */
-.reel-rail {
-  position: relative;
-  height: 42px;
-  margin-top: 6px;
-  animation: reel-fade-in 0.6s ease-out 0.35s backwards;
-}
-
-.reel-seg {
-  position: absolute;
-  top: 0;
-  height: 100%;
-}
-
-.reel-seg-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  border-radius: 1px;
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.reel-rail.has-eras .reel-seg-bar {
-  height: 3px;
-  border-radius: 2px;
-}
-
-.reel-seg-label {
-  position: sticky;
-  left: 28px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 11px;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  color: rgba(235, 235, 245, 0.6);
-}
-
-.reel-seg-count {
-  height: 17px;
-  padding: 0 6px;
-  border-radius: 9px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 17px;
-  font-variant-numeric: tabular-nums;
-  color: rgba(235, 235, 245, 0.5);
-  background: rgba(255, 255, 255, 0.07);
-}
-
-/* Era boundary handles. `left` eases so a dragged boundary steps from gap to
-   gap rather than jumping. */
-.reel-knob {
-  position: absolute;
-  top: -5.5px;
-  z-index: 1;
-  height: 14px;
-  width: 14px;
-  margin-left: -7px;
-  border-radius: 7px;
-  background: #f2f2f7;
-  box-shadow:
-    0 0 0 3px rgba(12, 12, 14, 0.9),
-    0 2px 8px rgba(0, 0, 0, 0.5);
-  cursor: ew-resize;
-  touch-action: none;
-  opacity: 0.75;
-  transition: left 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.2s ease, opacity 0.2s ease;
-}
-
-.reel-knob:hover,
-.reel-knob:focus-visible,
-.reel-knob.is-dragging {
-  opacity: 1;
-  transform: scale(1.25);
-}
-
-.reel-knob:focus-visible {
-  outline: none;
-  box-shadow:
-    0 0 0 3px rgba(12, 12, 14, 0.9),
-    0 0 0 5px var(--color-primary);
-}
-
-/* The minimap: every cover, with a window over the stretch on screen. */
-.reel-minimap-row {
-  display: flex;
-  flex: none;
-  align-items: center;
+  min-height: 100%;
+  flex-direction: column;
   gap: 20px;
-  padding: 18px 6px 2px;
-  animation: reel-fade-in 0.6s ease-out 0.45s backwards;
 }
 
-.reel-minimap {
-  position: relative;
-  height: 58px;
+/* A few collections share the window's height; more of them scroll. */
+.deck-rows {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.deck-row,
+.deck-row-slot {
+  min-height: 230px;
+  max-height: 430px;
+  flex: 1 1 230px;
+}
+
+.deck-row {
+  display: flex;
+  gap: 28px;
+  animation: deck-row-in 0.55s cubic-bezier(0.16, 0.84, 0.24, 1) backwards;
+}
+
+.deck-row-slot {
+  display: flex;
+}
+
+.deck-row-slot > .deck-row {
+  min-width: 0;
+}
+
+.deck-row-info {
+  display: flex;
+  width: clamp(220px, 14%, 330px);
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.deck-row-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  padding-bottom: 0.06em;
+  font-size: clamp(25px, 1.6vw, 38px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  color: #ffffff;
+  text-wrap: balance;
+}
+
+.deck-slats {
+  display: flex;
   min-width: 0;
   flex: 1;
+  gap: 6px;
+  container-type: size;
 }
 
-.reel-mini {
-  position: absolute;
-  top: 0;
-  height: 51px;
-  width: 34px;
+/* Each cover holds a sliver of the row; the open one takes --slat-open shares
+   of it, up to the width where 16:9 art shows whole. */
+.deck-slat {
+  position: relative;
+  min-width: 0;
+  max-width: 178cqh;
+  flex: 1 1 0;
   overflow: hidden;
-  border-radius: 4px;
-  opacity: 0.85;
-  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  border-radius: 10px;
+  background: #1c1c21;
+  cursor: pointer;
+  transition: flex-grow 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.reel-mini:hover {
+.deck-slat::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.deck-slat.is-open,
+.deck-slats .deck-slat:hover,
+.deck-slats .deck-slat:focus-visible {
+  flex-grow: var(--slat-open);
+}
+
+/* The one open at rest gives way to whichever is pointed at. */
+.deck-slats:has(.deck-slat:hover) .deck-slat.is-open:not(:hover) {
+  flex-grow: 1;
+}
+
+.deck-slat:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.deck-slat-caption {
+  position: absolute;
+  inset: auto 0 0;
   z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 56px 16px 14px;
+  font-size: clamp(15px, 6cqh, 22px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  color: #ffffff;
+  background: linear-gradient(to top, rgba(11, 11, 14, 0.88), rgba(11, 11, 14, 0));
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.deck-slat.is-open .deck-slat-caption,
+.deck-slat:hover .deck-slat-caption,
+.deck-slat:focus-visible .deck-slat-caption {
   opacity: 1;
-  transform: translateY(-3px);
 }
 
-.reel-mini-bar {
-  position: absolute;
-  top: 55px;
-  height: 2px;
-  border-radius: 1px;
-  pointer-events: none;
+.deck-slats:has(.deck-slat:hover) .deck-slat.is-open:not(:hover) .deck-slat-caption {
+  opacity: 0;
 }
 
-.reel-minimap-shade {
-  position: absolute;
-  top: -4px;
-  bottom: -4px;
-  z-index: 2;
-  background: rgba(10, 10, 12, 0.55);
-  pointer-events: none;
+/* An era's divider, seen edge on. */
+.deck-spine {
+  display: flex;
+  width: 38px;
+  min-height: 0;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow: hidden;
+  padding: 14px 0 12px;
+  border-radius: 10px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--group-ink);
+  background: color-mix(in srgb, var(--group) 27%, #111115);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--group-ink) 55%, transparent);
 }
 
-.reel-minimap-shade.is-left {
-  left: -6px;
+.deck-spine-name {
+  white-space: nowrap;
 }
 
-.reel-minimap-shade.is-right {
-  right: -6px;
+.deck-spine-name.is-turned {
+  min-height: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  writing-mode: vertical-rl;
 }
 
-.reel-minimap-window {
-  position: absolute;
-  top: -5px;
-  bottom: -5px;
-  left: 0;
-  z-index: 3;
-  border-radius: 7px;
-  box-shadow:
-    inset 0 0 0 1.5px rgba(255, 255, 255, 0.75),
-    0 0 0 1px rgba(0, 0, 0, 0.4);
-  pointer-events: none;
-  will-change: transform;
+.deck-spine-count {
+  flex: none;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.deck-spine.is-more {
+  justify-content: center;
+  font-size: 13px;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.deck-slats-empty {
+  flex: 1;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(235, 235, 245, 0.6);
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.deck-slats-empty:hover {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .reel-index-head,
-  .reel-head-inner,
-  .reel-hero,
   .reel-menu,
-  .reel-deck-row,
-  .reel-deck-cover,
-  .reel-item,
-  .reel-add,
-  .reel-rail,
-  .reel-minimap-row {
+  .deck-row,
+  .deck-head-body,
+  .deck-hand-card {
     animation: none;
   }
 
-  .reel-deck-cover,
-  .reel-deck-open,
-  .reel-add-plus,
-  .reel-knob,
-  .reel-mini {
+  .deck-head,
+  .deck-hand-card,
+  .deck-card,
+  .deck-group,
+  .deck-group-chevron,
+  .deck-slat {
     transition: none;
-  }
-
-  .reel-deck-cover:hover,
-  .reel-deck-row:hover .reel-deck-open,
-  .reel-add:hover .reel-add-plus,
-  .reel-mini:hover {
-    transform: none;
   }
 }
 

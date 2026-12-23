@@ -28,7 +28,7 @@ import type { MediaCardContextItem } from "../lib/entry-context";
 // 2:3 is a minimum, not a fixed size: when a narrow grid leaves the details
 // more height than the poster has, the card grows rather than clipping them.
 
-const PLATINUM_CHIP = "linear-gradient(100deg, #fbbf24, #fde68a 35%, #a5f3fc 65%, #67e8f9)";
+export const PLATINUM_CHIP = "linear-gradient(100deg, #fbbf24, #fde68a 35%, #a5f3fc 65%, #67e8f9)";
 
 const ELEVATION_SHADOW = {
   platinum: "0 30px 60px rgba(0, 0, 0, 0.42), 0 12px 26px rgba(30, 41, 59, 0.3), 0 0 54px rgba(226, 232, 240, 0.2), 0 0 84px rgba(196, 181, 253, 0.14)",
@@ -37,11 +37,11 @@ const ELEVATION_SHADOW = {
 };
 
 /** One per side; each swells in turn (index.css staggers them). */
-const PERFECT_SWELLS = ["perfect-swell-top", "perfect-swell-right", "perfect-swell-bottom", "perfect-swell-left"] as const;
+export const PERFECT_SWELLS = ["perfect-swell-top", "perfect-swell-right", "perfect-swell-bottom", "perfect-swell-left"] as const;
 
 /** Light a neighbouring 10/10 casts on this card, by the direction it comes
  *  from. Sides take a rim, a spill and a swell; corners a dimmer rim and spill. */
-const CARD_LIGHT = [
+export const CARD_LIGHT = [
   { bit: LIGHT_FROM.left, className: "card-light-edge card-light-from-left", edge: true },
   { bit: LIGHT_FROM.right, className: "card-light-edge card-light-from-right", edge: true },
   { bit: LIGHT_FROM.top, className: "card-light-edge card-light-from-top", edge: true },

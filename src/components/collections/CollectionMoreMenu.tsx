@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpDown, Layers, MoreHorizontal, Trash2 } from "lucide-react";
+import { ArrowUpDown, Layers, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useHoverTooltip } from "../HoverTooltip";
 import { useEscapeToClose } from "../../lib/useEscapeToClose";
 import { cn } from "../../lib/utils_ui";
 
 interface CollectionMoreMenuProps {
   canReorder: boolean;
+  onEdit: () => void;
   onReorder: () => void;
   onEras: () => void;
   onDelete: () => void;
 }
 
 /** The collection header's ⋯: the less frequent actions, kept off the header. */
-export function CollectionMoreMenu({ canReorder, onReorder, onEras, onDelete }: CollectionMoreMenuProps) {
+export function CollectionMoreMenu({ canReorder, onEdit, onReorder, onEras, onDelete }: CollectionMoreMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const { bindTooltip } = useHoverTooltip();
@@ -51,6 +52,10 @@ export function CollectionMoreMenu({ canReorder, onReorder, onEras, onDelete }: 
 
       {isOpen && (
         <div role="menu" className="reel-menu">
+          <button role="menuitem" type="button" onClick={run(onEdit)} className="reel-menu-item">
+            <Pencil size={15} />
+            Edit collection
+          </button>
           <button role="menuitem" type="button" disabled={!canReorder} onClick={run(onReorder)} className="reel-menu-item">
             <ArrowUpDown size={15} />
             Reorder

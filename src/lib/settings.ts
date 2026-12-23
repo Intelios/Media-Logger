@@ -1,5 +1,6 @@
 import { appLocalDataDir } from '@tauri-apps/api/path';
 import { IS_DATA_DIRECTORY_ISOLATED } from './performance-mode';
+import { isDeckGrouping, type DeckGrouping, type DeckShape } from './collections/deck-options';
 import { isCollectionSortMode, type CollectionSortMode } from './collections/sorting';
 
 const STORAGE_KEY = 'media-logger-data-directory';
@@ -9,6 +10,8 @@ const ADULT_MEDIA_ENABLED_KEY = 'media-logger-adult-media-enabled';
 const FEATURED_ADULT_ALLOWED_KEY = 'media-logger-featured-adult-allowed';
 const DASHBOARD_LIST_ADULT_ALLOWED_KEY = 'media-logger-dashboard-list-adult-allowed';
 const COLLECTIONS_SORT_MODE_KEY = 'media-logger-collections-sort';
+const COLLECTIONS_SHAPE_KEY = 'media-logger-collections-shape';
+const COLLECTIONS_GROUPING_KEY = 'media-logger-collections-grouping';
 const COVER_ART_ENABLED_KEY = 'media-logger-cover-art-enabled';
 const TMDB_API_KEY_STORAGE_KEY = 'media-logger-tmdb-api-key';
 const IGDB_CLIENT_ID_STORAGE_KEY = 'media-logger-igdb-client-id';
@@ -221,6 +224,40 @@ export function getCollectionsSortMode(): CollectionSortMode {
  */
 export function setCollectionsSortMode(mode: CollectionSortMode): void {
     localStorage.setItem(COLLECTIONS_SORT_MODE_KEY, mode);
+}
+
+/** Whether a collection's cards stand vertically (the default) or lie horizontally. */
+export function getCollectionsShape(): DeckShape {
+    return localStorage.getItem(COLLECTIONS_SHAPE_KEY) === 'horizontal' ? 'horizontal' : 'vertical';
+}
+
+export function setCollectionsShape(shape: DeckShape): void {
+    localStorage.setItem(COLLECTIONS_SHAPE_KEY, shape);
+}
+
+function readCollectionGroupings(): Record<string, unknown> {
+    try {
+        const parsed: unknown = JSON.parse(localStorage.getItem(COLLECTIONS_GROUPING_KEY) ?? '{}');
+        return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * How one collection's cards are grouped, remembered per collection: a year's
+ * top games reads best by score, a series by its eras. Null until chosen.
+ */
+export function getCollectionGrouping(collectionId: number): DeckGrouping | null {
+    const stored = readCollectionGroupings()[String(collectionId)];
+    return isDeckGrouping(stored) ? stored : null;
+}
+
+export function setCollectionGrouping(collectionId: number, grouping: DeckGrouping): void {
+    localStorage.setItem(COLLECTIONS_GROUPING_KEY, JSON.stringify({
+        ...readCollectionGroupings(),
+        [String(collectionId)]: grouping,
+    }));
 }
 
 /**

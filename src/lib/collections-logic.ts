@@ -8,21 +8,22 @@ export interface Collection {
   created_date: string;
   sort_order: number; // Position under the Custom sort on the Collections screen
   item_count?: number; // Calculated field
-  /** The first DECK_LIMIT covers in collection order, for the index's deck. */
+  /** Mean score of its scored titles; null when none are. */
+  average_score?: number | null;
+  /** The first DECK_LIMIT covers in collection order, for the index's row. */
   deck?: CollectionDeckCover[];
-  /** Earliest and latest completion dates among its titles. */
-  first_date?: string | null;
-  last_date?: string | null;
 }
 
 export interface CollectionDeckCover {
+  media_id: number;
   image_url: string;
   name: string;
+  review_score: number | null;
   era_name: string | null;
   era_color: string | null;
 }
 
-/** How many covers the Collections index fans out per collection. */
+/** How many covers the Collections index stands in a row per collection. */
 export const DECK_LIMIT = 40;
 
 // A named, colored sub-grouping within a collection. Eras are a pure overlay:
@@ -58,7 +59,7 @@ export const collectionsLogic = {
     // when another sort mode is active (see `src/lib/collections/sorting.ts`).
     const cols = await db.select<(Collection & { item_count: number })[]>(
       `SELECT c.id, c.name, c.description, c.created_date, c.sort_order, COUNT(m.id) as item_count,
-              MIN(m.completion_date) AS first_date, MAX(m.completion_date) AS last_date
+              AVG(m.review_score) AS average_score
        FROM collections c
        LEFT JOIN collection_items ci ON ci.collection_id = c.id
        LEFT JOIN entries m ON ci.media_id = m.id${adultExclusionSql()}
@@ -67,16 +68,17 @@ export const collectionsLogic = {
     );
 
     // The deck: the first DECK_LIMIT covers per collection, in collection
-    // order, with each one's era colour for the ribbon under it. A window
+    // order, with each one's era for the dividers between them. A window
     // function ranks each collection's candidates in the DB so at most
     // DECK_LIMIT rows per collection cross the bridge, never every item.
     // Adult entries are excluded when the Adult Media setting is off
     // (m.entry_type resolves unambiguously — neither collection_items nor
     // collection_eras has an entry_type column).
     const deckRows = await db.select<({ collection_id: number } & CollectionDeckCover)[]>(
-      `SELECT collection_id, image_url, name, era_name, era_color
+      `SELECT collection_id, media_id, image_url, name, review_score, era_name, era_color
        FROM (
-         SELECT ci.collection_id AS collection_id, m.image_url AS image_url, m.name AS name,
+         SELECT ci.collection_id AS collection_id, m.id AS media_id, m.image_url AS image_url,
+                m.name AS name, m.review_score AS review_score,
                 ce.name AS era_name, ce.color AS era_color,
                 ROW_NUMBER() OVER (
                   PARTITION BY ci.collection_id
@@ -92,9 +94,9 @@ export const collectionsLogic = {
     );
 
     const deckByCollection = new Map<number, CollectionDeckCover[]>();
-    for (const { collection_id, image_url, name, era_name, era_color } of deckRows) {
+    for (const { collection_id, ...cover } of deckRows) {
       const existing = deckByCollection.get(collection_id) || [];
-      existing.push({ image_url, name, era_name, era_color });
+      existing.push(cover);
       deckByCollection.set(collection_id, existing);
     }
 
@@ -111,7 +113,9 @@ export const collectionsLogic = {
   async getCollectionItems(collectionId: number): Promise<CollectionItemView[]> {
     const db = await dbService.connect();
     return await db.select<CollectionItemView[]>(
-        `SELECT m.*, ce.id AS era_id, ce.name AS era_name, ce.color AS era_color
+        `SELECT m.*, ce.id AS era_id, ce.name AS era_name, ce.color AS era_color,
+                (SELECT p.name FROM entries p WHERE p.id = m.parent_entry_id) AS parent_name,
+                (SELECT COUNT(*) FROM entries c WHERE c.parent_entry_id = m.id) AS expansion_count
          FROM collection_items ci
          JOIN entries m ON ci.media_id = m.id
          LEFT JOIN collection_eras ce ON ce.id = ci.era_id

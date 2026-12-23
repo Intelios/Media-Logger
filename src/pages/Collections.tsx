@@ -1,13 +1,12 @@
-import { Fragment, useEffect, useState, useMemo, useCallback, useSyncExternalStore } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router";
-import { BarChart3, ChevronLeft, Layers, Pencil, Plus } from "lucide-react";
+import { Layers, Plus } from "lucide-react";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { collectionsLogic, type Collection, type Era, type CollectionItemView } from "../lib/collections-logic";
 import { dbService, type MediaEntry } from "../lib/db";
 import { awardsLogic } from "../lib/awards-logic";
 import type { MediaAward } from "../components/MediaCard";
-import { useHoverTooltip } from "../components/HoverTooltip";
 import { CollectionModal } from "../components/CollectionModal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CollectionItemPicker } from "../components/collections/CollectionItemPicker";
@@ -17,23 +16,12 @@ import { ExpansionsModal } from "../components/ExpansionsModal";
 import { reportMutationError } from "../components/MutationErrorToast";
 import { ErasModal } from "../components/ErasModal";
 import { sortCollections, type CollectionSortMode } from "../lib/collections/sorting";
-import { reelCoverWidth } from "../lib/collections/reel";
 import { CollectionSortMenu } from "../components/collections/CollectionSortMenu";
 import { SortableCollectionCard } from "../components/collections/SortableCollectionCard";
 import { CollectionStatsModal } from "../components/collections/CollectionStatsModal";
-import { CollectionDeckRow } from "../components/collections/CollectionDeckRow";
-import { CollectionMoreMenu } from "../components/collections/CollectionMoreMenu";
-import { CollectionReel, type EraChange } from "../components/collections/CollectionReel";
-import { ReelWall } from "../components/collections/ReelWall";
+import { CollectionSlats } from "../components/collections/CollectionSlats";
+import { CollectionDeck } from "../components/collections/CollectionDeck";
 import { getCollectionsSortMode, setCollectionsSortMode } from "../lib/settings";
-
-// The reel's covers are sized from the window height, so the page fills the
-// window on any screen without a dead band or a vertical scroll.
-const subscribeToResize = (onChange: () => void) => {
-  window.addEventListener("resize", onChange);
-  return () => window.removeEventListener("resize", onChange);
-};
-const readWindowHeight = () => window.innerHeight;
 
 export default function CollectionsPage() {
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -41,9 +29,8 @@ export default function CollectionsPage() {
   const [selectedCollection, setSelectedCollection] = useState<Collection | null>(null);
   const [items, setItems] = useState<CollectionItemView[]>([]);
   const [awardsMap, setAwardsMap] = useState<Map<number, MediaAward[]>>(new Map());
-  const { bindTooltip } = useHoverTooltip();
-  const windowHeight = useSyncExternalStore(subscribeToResize, readWindowHeight);
-  const coverWidth = reelCoverWidth(windowHeight);
+  // The title a cover was clicked for on the index; the collection opens on it.
+  const [initialPick, setInitialPick] = useState<number | null>(null);
 
   // Eras
   const [eras, setEras] = useState<Era[]>([]);
@@ -60,12 +47,6 @@ export default function CollectionsPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [collectionToDelete, setCollectionToDelete] = useState<Collection | null>(null);
   const [itemToRemove, setItemToRemove] = useState<MediaEntry | null>(null);
-
-  // The header wall's covers, in collection order.
-  const wallPaths = useMemo(
-    () => items.map((item) => item.image_url).filter((path): path is string => Boolean(path)),
-    [items]
-  );
 
   // The index's order. `collections` always holds the stored Custom order
   // as the query returned it; every other mode is derived here, so switching
@@ -128,7 +109,8 @@ export default function CollectionsPage() {
     }
   };
 
-  const handleSelectCollection = useCallback(async (col: Collection) => {
+  const handleSelectCollection = useCallback(async (col: Collection, mediaId: number | null) => {
+    setInitialPick(mediaId);
     await refreshSelectedCollection(col);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -222,34 +204,6 @@ export default function CollectionsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCollection]);
 
-  // A boundary dragged on the era rail re-assigns the titles it passed over.
-  // The rail redraws from local state at once; the writes follow, and a failed
-  // one refetches rather than leaving the rail showing what wasn't saved.
-  const handleChangeEras = useCallback(async (changes: EraChange[]) => {
-    if (!selectedCollection || changes.length === 0) return;
-    const byEntry = new Map(changes.map((change) => [change.entryId, change.eraId]));
-    setItems((current) => {
-      // A boundary only ever hands titles to a neighbouring stretch, so the
-      // era each change names is already on some title in the reel.
-      const eraLook = new Map(current.map((item) => [item.era_id, { era_name: item.era_name, era_color: item.era_color }]));
-      return current.map((item) => {
-        if (!byEntry.has(item.id)) return item;
-        const eraId = byEntry.get(item.id) ?? null;
-        const look = eraLook.get(eraId) ?? { era_name: null, era_color: null };
-        return { ...item, era_id: eraId, ...look };
-      });
-    });
-    try {
-      for (const change of changes) {
-        await collectionsLogic.setItemEra(selectedCollection.id, change.entryId, change.eraId);
-      }
-    } catch (error) {
-      reportMutationError("Could not move the era boundary.", error);
-      await refreshSelectedCollection(selectedCollection);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCollection]);
-
   // Expansions modal for a parent game card
   const navigate = useNavigate();
   const [expansionsParent, setExpansionsParent] = useState<{ id: number; name: string } | null>(null);
@@ -302,72 +256,32 @@ export default function CollectionsPage() {
     </ConfirmDialog>
   );
 
-  // --- VIEW 1: A COLLECTION (the Reel) ---
+  // --- VIEW 1: A COLLECTION ---
   if (selectedCollection) {
     return (
-      <div className="reel-page">
-        <header className="reel-head">
-          <ReelWall paths={wallPaths} />
-          <div className="reel-head-inner">
-            <button type="button" onClick={() => setSelectedCollection(null)} className="reel-back">
-              <ChevronLeft size={15} strokeWidth={2.4} />
-              Collections
-            </button>
-            <div className="reel-title-row">
-              <div className="min-w-0 max-w-[700px]">
-                <h1 className="reel-title">{selectedCollection.name}</h1>
-                {selectedCollection.description && <p className="reel-desc">{selectedCollection.description}</p>}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStatsOpen(true)}
-                  disabled={items.length === 0}
-                  className="reel-round"
-                  {...bindTooltip("Stats")}
-                >
-                  <BarChart3 size={17} />
-                  <span className="sr-only">Stats</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditCollectionOpen(true)}
-                  className="reel-round"
-                  {...bindTooltip("Edit name and description")}
-                >
-                  <Pencil size={16} />
-                  <span className="sr-only">Edit name and description</span>
-                </button>
-                <CollectionMoreMenu
-                  canReorder={items.length > 1}
-                  onReorder={() => setReorderOpen(true)}
-                  onEras={() => setErasOpen(true)}
-                  onDelete={() => {
-                    setCollectionToDelete(selectedCollection);
-                    setDeleteConfirmOpen(true);
-                  }}
-                />
-                <button type="button" onClick={openPicker} className="reel-primary ml-1">
-                  <Plus size={15} strokeWidth={2.6} />
-                  Add titles
-                </button>
-              </div>
-            </div>
-          </div>
-        </header>
-
-        <CollectionReel
+      <>
+        <CollectionDeck
+          key={selectedCollection.id}
+          collection={selectedCollection}
           items={items}
           eras={eras}
           awardsMap={awardsMap}
-          coverWidth={coverWidth}
+          initialPick={initialPick}
+          onBack={() => setSelectedCollection(null)}
+          onAddTitles={openPicker}
+          onStats={() => setStatsOpen(true)}
+          onEditCollection={() => setEditCollectionOpen(true)}
+          onReorder={() => setReorderOpen(true)}
+          onManageEras={() => setErasOpen(true)}
+          onDeleteCollection={() => {
+            setCollectionToDelete(selectedCollection);
+            setDeleteConfirmOpen(true);
+          }}
+          onNavigateToParent={handleNavigateToParent}
           onEdit={handleEditFromCard}
           onDelete={handleDeleteFromCard}
-          onNavigateToParent={handleNavigateToParent}
           onRemove={setItemToRemove}
           onAssignEra={handleAssignEra}
-          onChangeEras={handleChangeEras}
-          onAddTitles={openPicker}
         />
 
         <CollectionItemPicker
@@ -451,34 +365,25 @@ export default function CollectionsPage() {
         </ConfirmDialog>
 
         {deleteConfirm}
-      </div>
+      </>
     );
   }
 
   // --- VIEW 2: ALL COLLECTIONS ---
-  const rows = (
-    <div className="flex flex-col">
-      {orderedCollections.map((col, index) =>
-        canReorder ? (
-          <SortableCollectionCard key={col.id} id={col.id}>
-            <CollectionDeckRow collection={col} index={index} onOpen={handleSelectCollection} onDelete={handleDeleteCollection} />
-          </SortableCollectionCard>
-        ) : (
-          <Fragment key={col.id}>
-            <CollectionDeckRow collection={col} index={index} onOpen={handleSelectCollection} onDelete={handleDeleteCollection} />
-          </Fragment>
-        )
-      )}
-    </div>
-  );
+  const rows = orderedCollections.map((col, index) => {
+    const row = (
+      <CollectionSlats key={col.id} collection={col} index={index} onOpen={handleSelectCollection} onDelete={handleDeleteCollection} />
+    );
+    return canReorder ? <SortableCollectionCard key={col.id} id={col.id}>{row}</SortableCollectionCard> : row;
+  });
 
   return (
-    <div className="pb-10">
+    <div className="deck-index">
       {/* `relative z-30` keeps the sort menu above the rows: each row carries
           a `backwards`-filled entrance animation and is its own stacking
           context, so later rows would otherwise paint over the open panel. */}
       <header className="reel-index-head relative z-30 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h1 className="text-[30px] font-extrabold leading-[38px] tracking-[-0.025em] text-white">Collections</h1>
+        <h1 className="text-[32px] font-extrabold leading-[40px] tracking-[-0.03em] text-white">Collections</h1>
         <div className="flex items-center gap-2.5">
           {collections.length > 0 && (
             <CollectionSortMenu mode={sortMode} onChange={handleSortModeChange} />
@@ -503,7 +408,7 @@ export default function CollectionsPage() {
           </button>
         </div>
       ) : (
-        <div className="mt-5">
+        <div className="deck-rows">
           {canReorder ? (
             <DndContext
               sensors={collectionSensors}

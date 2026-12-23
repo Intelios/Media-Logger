@@ -63,6 +63,9 @@ export interface VirtualizedCardGridProps<T> {
   renderItem: (item: T, index: number) => ReactNode;
   columns?: ResponsiveGridColumns;
   gap?: number;
+  /** Space between columns when it differs from `gap`, which then only spaces
+   *  rows. For grids that size their own items and spread the width left over. */
+  columnGap?: number;
   estimatedRowHeight?: number;
   threshold?: number;
   overscanRows?: number;
@@ -270,6 +273,7 @@ function VirtualizedCardGridInner<T>(
     renderItem,
     columns = DEFAULT_COLUMNS,
     gap = 24,
+    columnGap,
     estimatedRowHeight = 420,
     threshold = DEFAULT_GRID_VIRTUALIZATION_THRESHOLD,
     overscanRows = DEFAULT_GRID_OVERSCAN_ROWS,
@@ -294,6 +298,9 @@ function VirtualizedCardGridInner<T>(
   const debugVisualFlags = useDebugVisualFlags();
   const breakpointColumnCount = useResponsiveColumnCount(columns);
   const normalizedGap = Number.isFinite(gap) ? Math.max(0, gap) : 24;
+  const normalizedColumnGap = columnGap !== undefined && Number.isFinite(columnGap)
+    ? Math.max(0, columnGap)
+    : normalizedGap;
   const normalizedEstimatedRowHeight = Number.isFinite(estimatedRowHeight)
     ? Math.max(1, estimatedRowHeight)
     : 520;
@@ -308,7 +315,7 @@ function VirtualizedCardGridInner<T>(
   const rootRef = useRef<HTMLDivElement>(null);
   // The two branches below render different root elements, so the width is
   // re-read when the grid switches between them.
-  const cappedColumns = useCappedColumnCount(rootRef, maxItemWidth, normalizedGap, shouldVirtualize);
+  const cappedColumns = useCappedColumnCount(rootRef, maxItemWidth, normalizedColumnGap, shouldVirtualize);
   const columnCount = Math.max(breakpointColumnCount, cappedColumns);
   const normalItemRefs = useRef(new Map<number, HTMLDivElement>());
   const lastEndReachedSignature = useRef<string | null>(null);
@@ -613,7 +620,8 @@ function VirtualizedCardGridInner<T>(
     ...style,
     display: "grid",
     gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
-    gap: normalizedGap,
+    rowGap: normalizedGap,
+    columnGap: normalizedColumnGap,
   };
 
   const showGridDebugBadge =
@@ -689,7 +697,7 @@ function VirtualizedCardGridInner<T>(
               style={{
                 display: "grid",
                 gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
-                columnGap: normalizedGap,
+                columnGap: normalizedColumnGap,
                 transform: `translateY(${virtualRow.start - scrollMargin}px)`,
               }}
             >
